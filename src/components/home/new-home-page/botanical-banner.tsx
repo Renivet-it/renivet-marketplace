@@ -48,7 +48,7 @@ export function BotanicalBanner({ brands }: { brands: StorefrontBrand[] }) {
                 <div className="relative min-h-[160px] overflow-hidden md:h-full md:min-h-0">
                     <Image
                         src={BOTANICAL_MOBILE_IMAGE}
-                        alt="A lush botanical garden filled with tropical green foliage"
+                        alt="A sunlit boutique entrance with natural clothing and a potted tree"
                         fill
                         sizes="40vw"
                         className="object-cover md:hidden"

@@ -40,7 +40,7 @@ export function ThoughtfulProducts() {
             <div className="relative aspect-[5/4] w-full overflow-hidden md:hidden">
                 <Image
                     src={THOUGHTFUL_PRODUCTS_MOBILE_IMAGE}
-                    alt="Handmade incense packaging and burning incense arranged outdoors"
+                    alt="Crafted for tomorrow: a mirror and woven baskets in a sunlit meadow"
                     fill
                     className="object-cover"
                     sizes="100vw"

@@ -83,6 +83,12 @@ export function RenivetEdit() {
                                     src={card.mobileImage ?? card.image}
                                     alt=""
                                     fill
+                                    style={{
+                                        objectPosition:
+                                            card.href === "/festive"
+                                                ? "center top"
+                                                : undefined,
+                                    }}
                                     className="block object-cover transition-transform duration-500 group-hover:scale-[1.03] md:hidden"
                                     sizes="47vw"
                                 />
