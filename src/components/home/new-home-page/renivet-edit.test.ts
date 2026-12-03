@@ -7,7 +7,7 @@ import {
 test("Renivet Edit keeps the three approved editorial cards and responsive assets", () => {
     expect(RENIVET_EDIT_CARDS.map((card) => card.title)).toEqual([
         "Everyday Conscious",
-        "Festive, Reimagined",
+        "Fashion, Reimagined",
         "Home with Intention",
     ]);
 

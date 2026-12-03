@@ -23,14 +23,14 @@ describe("festive landing UI", () => {
         expect(source).not.toContain("hideRecommendationSorts");
     });
 
-    test("maps the festive hero to the approved pink campaign artwork", async () => {
+    test("maps the festive mobile hero to the supplied seasonal fashion artwork", async () => {
         const campaign = await Bun.file(campaignPath).text();
 
         expect(campaign).toContain(
             'src: "/assets/festive-season/festive-banner-desktop.png"'
         );
         expect(campaign).toContain(
-            'src: "/assets/festive-season/festive-banner.png"'
+            'src: "/assets/festive-season/festive-fashion-banner-mobile.png"'
         );
         expect(campaign).not.toContain("rakhi-mobile-cutout");
     });
