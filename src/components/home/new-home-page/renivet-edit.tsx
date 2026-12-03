@@ -11,7 +11,7 @@ export const RENIVET_EDIT_CARDS = [
         href: "/shop",
     },
     {
-        title: "Festive, Reimagined",
+        title: "Fashion, Reimagined",
         description: "Celebrate traditions with a lighter footprint.",
         image: "/assets/renivet-edit/festive-reimagined.png",
         desktopImage:

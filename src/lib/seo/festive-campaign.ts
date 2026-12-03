@@ -18,8 +18,8 @@ export const FESTIVE_CAMPAIGN = {
             alt: "Celebrate consciously with Renivet's sustainable festive picks",
         },
         mobileHero: {
-            src: "/assets/festive-season/festive-banner.png",
-            alt: "Celebrate consciously with sustainable festive picks",
+            src: "/assets/festive-season/festive-fashion-banner-mobile.png",
+            alt: "The season of giving, 20% off",
         },
         desktopHero: {
             src: "/assets/festive-season/festive-banner-desktop.png",

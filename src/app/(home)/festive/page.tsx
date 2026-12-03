@@ -91,9 +91,9 @@ export default async function FestivePage({
                             />
                             <Image
                                 src={FESTIVE_CAMPAIGN.art.mobileHero.src}
-                                alt="Celebrate consciously — sustainable festive picks"
-                                width={960}
-                                height={516}
+                                alt={FESTIVE_CAMPAIGN.art.mobileHero.alt}
+                                width={1032}
+                                height={512}
                                 priority
                                 unoptimized
                                 className="h-auto w-full md:hidden"
