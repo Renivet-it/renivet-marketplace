@@ -117,7 +117,7 @@ export async function StorefrontCatalogPage({
         ? await productQueries.getFestiveSeasonProducts()
         : [];
     const festiveOrdering = catalogContext
-        ? buildFestiveCatalogOrdering(festiveEntries, categories, subCategories)
+        ? buildFestiveCatalogOrdering(festiveEntries)
         : undefined;
     const curatedProductIds = festiveOrdering?.curatedProductIds;
     const curatedDefaultOrder = festiveOrdering?.curatedDefaultOrder;

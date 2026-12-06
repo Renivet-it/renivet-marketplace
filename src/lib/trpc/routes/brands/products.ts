@@ -163,18 +163,10 @@ export const productsRouter = createTRPCRouter({
             let curatedProductIds: string[] | undefined;
             let curatedDefaultOrder: string[] | undefined;
             if (input.catalogContext === "festive") {
-                const [festiveSelection, categories, subcategories] =
-                    await Promise.all([
-                        queries.products.getFestiveSeasonProducts(),
-                        categoryCache.getAll(),
-                        subCategoryCache.getAll(),
-                    ]);
+                const festiveSelection =
+                    await queries.products.getFestiveSeasonProducts();
                 ({ curatedProductIds, curatedDefaultOrder } =
-                    buildFestiveCatalogOrdering(
-                        festiveSelection,
-                        categories,
-                        subcategories
-                    ));
+                    buildFestiveCatalogOrdering(festiveSelection));
             }
 
             const shouldUseRecommendations =
