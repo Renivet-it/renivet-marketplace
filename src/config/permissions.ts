@@ -125,6 +125,11 @@ export const sitePermissions: Permission[] = [
         description: "Run monitoring checks, acknowledge alerts, export compliance packs, and manage access reviews",
         bit: 1 << 23,
     },
+    {
+        name: "MANAGE_REWEAR",
+        description: "Process ReWear pickup outcomes and manage Karma point adjustments",
+        bit: 1 << 24,
+    },
 ];
 
 export enum BitFieldSitePermission {
@@ -152,6 +157,7 @@ export enum BitFieldSitePermission {
     MANAGE_PRODUCTS = 1 << 21,
     VIEW_MONITORING = 1 << 22,
     MANAGE_MONITORING = 1 << 23,
+    MANAGE_REWEAR = 1 << 24,
 }
 
 export const brandPermissions: Permission[] = [

@@ -43,6 +43,7 @@ import {
     userWishlistQueries,
     waitlistQueries,
     rewearPickupQueries,
+    karmaQueries,
     WomenHomeSectionQueries,
 } from "@/lib/db/queries";
 import * as schema from "@/lib/db/schema";
@@ -112,6 +113,7 @@ export const createContextInner = ({ req, auth, user }: ContextProps) => {
             userWishlists: userWishlistQueries,
             waitlists: waitlistQueries,
             rewearPickupRequests: rewearPickupQueries,
+            karma: karmaQueries,
             addresses: addressQueries,
             recommendations: recommendationQueries,
         },

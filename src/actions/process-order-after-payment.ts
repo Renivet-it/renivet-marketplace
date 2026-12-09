@@ -2,7 +2,7 @@
 "use server";
 
 import { auth } from "@clerk/nextjs/server";
-import { orderQueries, productQueries } from "@/lib/db/queries";
+import { karmaQueries, orderQueries, productQueries } from "@/lib/db/queries";
 import {
     applyAtomicPaymentTransition,
     reconcilePaymentBinding,
@@ -53,6 +53,28 @@ export async function processOrderAfterPayment({
 
     if (!existingOrder) throw new Error("Order not found");
 
+    const karmaRedemption = await karmaQueries.getReservedByProviderOrder(
+        orderDetails.razorpayOrderId
+    );
+    const serverCheckoutPaise = candidateOrders.reduce(
+        (sum, order) => sum + Math.round(Number(order.totalAmount) * 100),
+        0
+    );
+    const eligibleMerchandisePaise = candidateOrders.reduce(
+        (sum, order) => sum + Math.max(
+            0,
+            Math.round((Number(order.totalAmount) - Number(order.taxAmount) - Number(order.deliveryAmount)) * 100)
+        ),
+        0
+    );
+    if (karmaRedemption && eligibleMerchandisePaise !== karmaRedemption.eligibleMerchandisePaise) {
+        throw new Error("Karma eligibility basis does not match the server-calculated checkout merchandise");
+    }
+    const expectedCheckoutPaise = serverCheckoutPaise - (karmaRedemption?.discountPaise ?? 0);
+    if (expectedCheckoutPaise < 0) {
+        throw new Error("Karma discount exceeds the checkout total");
+    }
+
     const providerPayment = await razorpay.payments.fetch(paymentId);
     const reconciledPayment = reconcilePaymentBinding({
         providerOrderId: providerPayment.order_id,
@@ -61,13 +83,13 @@ export async function processOrderAfterPayment({
         providerPaymentId: providerPayment.id,
         expectedPaymentId: existingOrder.paymentId,
         providerAmountPaise: Number(providerPayment.amount),
-        expectedAmountPaise: Math.round(existingOrder.totalAmount * 100),
+        expectedAmountPaise: expectedCheckoutPaise,
         providerCurrency: providerPayment.currency,
         expectedCurrency: "INR",
     });
     const amount = toAuthoritativeTransactionAmount({
         providerAmountPaise: reconciledPayment.amountPaise,
-        orderTotalRupees: existingOrder.totalAmount,
+        orderTotalRupees: expectedCheckoutPaise / 100,
         currency: reconciledPayment.currency,
     });
 
@@ -91,6 +113,8 @@ export async function processOrderAfterPayment({
             ),
         })),
     });
+
+    await karmaQueries.capture(orderDetails.razorpayOrderId, paymentId);
 
     if (!transition.duplicate) {
         for (const item of orderDetails.items) {

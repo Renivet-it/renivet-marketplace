@@ -71,6 +71,7 @@ export function OrderPage({
     const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<
         "online" | "cod"
     >("online");
+    const [useKarmaPoints, setUseKarmaPoints] = useState(false);
     const posthog = usePostHog();
     const { isBlocked: isAdmin } = useCustomerOrderGuard(user);
 
@@ -218,7 +219,7 @@ export function OrderPage({
     const checkoutTaxQuery = trpc.general.orders.previewCheckoutTax.useQuery(
         {
             lines: checkoutTaxLines,
-            discountAmountPaise: priceList.discount,
+            discountAmountPaise: priceList.couponDiscount ?? 0,
         },
         {
             enabled: checkoutTaxLines.length > 0,
@@ -239,6 +240,12 @@ export function OrderPage({
     // Product prices already include GST. The GST value below is an invoice
     // split only and must not be charged again at checkout.
     const payableTotalPaise = priceList.total;
+    const karmaWalletQuery = trpc.general.rewear.myKarmaWallet.useQuery();
+    const karmaBalance = Number(karmaWalletQuery.data?.balance ?? 0);
+    const checkoutPayablePaise = Math.max(
+        0,
+        payableTotalPaise - (useKarmaPoints ? karmaBalance * 100 : 0)
+    );
 
     const totalQuantity = allAvailableItems.reduce(
         (acc, item) => acc + item.quantity,
@@ -248,6 +255,10 @@ export function OrderPage({
     // Use tRPC mutation for creating order intent
     const { mutateAsync: createOrderIntent, isPending: isCreatingOrderIntent } =
         trpc.general.orderIntent.createIntent.useMutation();
+    const { mutateAsync: reserveKarmaCheckout } =
+        trpc.general.rewear.reserveKarmaCheckout.useMutation();
+    const { mutateAsync: bindKarmaProviderOrder } =
+        trpc.general.rewear.bindKarmaProviderOrder.useMutation();
     const { mutateAsync: linkOrderIntentToOrder } =
         trpc.general.orderIntent.linkToOrder.useMutation();
 
@@ -317,10 +328,12 @@ export function OrderPage({
         paymentMethod,
         razorpayOrderId,
         razorpayPaymentId,
+        karmaCheckoutId,
     }: {
         paymentMethod: "razorpay" | "COD";
         razorpayOrderId: string;
         razorpayPaymentId?: string;
+        karmaCheckoutId?: string;
     }) => {
         if (!selectedShippingAddress) return [];
 
@@ -339,6 +352,7 @@ export function OrderPage({
             taxForItem: (id) => taxLinesById.get(id)?.taxPaise ?? 0,
             customizationForItem: (item: any) =>
                 item.customizationRequest ?? null,
+            karmaCheckoutId,
         });
     };
 
@@ -402,11 +416,30 @@ export function OrderPage({
                 console.log("Order intent user :", user);
 
                 // Create order intent before initiating payment using tRPC mutation
+                let karmaReservation: { checkoutId: string; discountPaise: number } | null = null;
+                let serverPayablePaise = payableTotalPaise;
+                if (useKarmaPoints && selectedPaymentMethod === "online") {
+                    const checkoutId = crypto.randomUUID();
+                    const reservation = await reserveKarmaCheckout({
+                        checkoutId,
+                        items: allAvailableItems.map((item: any) => ({
+                            productId: item.product.id,
+                            variantId: item.variantId ?? null,
+                            quantity: item.quantity,
+                            isSwapRewardItem: Boolean(item.isSwapRewardItem),
+                            rewardValue: item.rewardValue ?? undefined,
+                        })),
+                        couponCode: appliedCoupon?.code,
+                    });
+                    karmaReservation = { checkoutId, discountPaise: reservation.discountPaise };
+                    serverPayablePaise = reservation.checkoutPayablePaise;
+                }
+                const effectivePayablePaise = Math.max(0, serverPayablePaise - (karmaReservation?.discountPaise ?? 0));
                 const orderIntent = await createOrderIntent({
                     userId: user.id,
                     //@ts-ignore
                     products: productsForIntent,
-                    totalAmount: payableTotalPaise,
+                    totalAmount: effectivePayablePaise,
                 });
                 const intentId = orderIntent?.id;
 
@@ -414,9 +447,10 @@ export function OrderPage({
 
                 // Create a single Razorpay order for the total amount
                 const razorpayOrderId =
-                    await getShiprocketBalance(payableTotalPaise);
+                    await getShiprocketBalance(effectivePayablePaise);
                 if (!razorpayOrderId)
                     throw new Error("Failed to create Razorpay order");
+                if (karmaReservation) await bindKarmaProviderOrder({ checkoutId: karmaReservation.checkoutId, providerOrderId: razorpayOrderId });
 
                 console.log("Razorpay order ID created:", razorpayOrderId);
 
@@ -425,6 +459,7 @@ export function OrderPage({
                 const orderDetailsByBrand = buildOrderDetailsByBrand({
                     paymentMethod: "razorpay",
                     razorpayOrderId,
+                    karmaCheckoutId: karmaReservation?.checkoutId,
                 });
 
                 console.log(
@@ -437,7 +472,7 @@ export function OrderPage({
                     deliveryAddress: selectedShippingAddress,
                     prices: {
                         ...priceList,
-                        total: payableTotalPaise,
+                        total: effectivePayablePaise,
                     },
                     user,
                     setIsProcessing,
@@ -663,6 +698,12 @@ export function OrderPage({
     return (
         <>
             <div {...props}>
+                {selectedPaymentMethod === "online" && karmaBalance > 0 && (
+                    <button type="button" disabled={!checkoutTaxQuery.data} onClick={() => setUseKarmaPoints((value) => !value)} className="mb-3 flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left disabled:opacity-50">
+                        <span><span className="block text-sm font-semibold text-emerald-900">Use Karma Points</span><span className="text-xs text-emerald-700">Balance: {karmaBalance} points (₹{karmaBalance}) · {useKarmaPoints ? "Applied" : "Use full balance"}</span></span>
+                        <input type="checkbox" checked={useKarmaPoints} readOnly aria-label="Use all Karma Points" />
+                    </button>
+                )}
                 <div className="space-y-4 rounded-xl border border-gray-200 bg-white p-5">
                     <h2 className="text-base font-semibold text-gray-900">
                         Price Details ({totalQuantity}{" "}
@@ -740,7 +781,7 @@ export function OrderPage({
                             </span>
                             <span className="text-lg font-bold text-gray-900">
                                 {formatPriceTag(
-                                    +convertPaiseToRupees(payableTotalPaise)
+                                    +convertPaiseToRupees(checkoutPayablePaise)
                                 )}
                             </span>
                         </div>

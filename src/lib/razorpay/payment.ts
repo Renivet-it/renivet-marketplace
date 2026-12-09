@@ -114,6 +114,7 @@ export function createRazorpayPaymentOptions({
             categoryId: string;
         }>;
         razorpayOrderId: string;
+        karmaCheckoutId?: string;
     }>;
     deleteItemFromCart: (input: { userId: string }) => void;
     orderIntentId: string;
@@ -203,16 +204,6 @@ export function createRazorpayPaymentOptions({
                         completedOrderIds.push(...createdOrderIds);
                         console.log(`Order ${index + 1} created successfully`);
 
-                        // Call the new function to handle stock deduction and payment status
-                        await processOrderAfterPayment({
-                            orderDetails,
-                            paymentId: payload.razorpay_payment_id,
-                            orderIntentId: orderIntentId,
-                        });
-                        console.log(
-                            `Order ${orderDetails.razorpayOrderId} processed successfully`
-                        );
-
                         createdOrders.push(orderDetails);
                     } catch (error) {
                         console.error(`Failed to create order ${index + 1}:`, {
@@ -235,6 +226,17 @@ export function createRazorpayPaymentOptions({
                     throw new Error(
                         "No orders were created successfully. Please contact support."
                     );
+                }
+
+                // Every brand creates separate Renivet orders under one gateway
+                // checkout. Create the complete group first so payment validation
+                // can reconcile the provider amount against the whole checkout.
+                for (const orderDetails of createdOrders) {
+                    await processOrderAfterPayment({
+                        orderDetails,
+                        paymentId: payload.razorpay_payment_id,
+                        orderIntentId,
+                    });
                 }
 
                 if (

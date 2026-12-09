@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/rewear-karma-emails",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}

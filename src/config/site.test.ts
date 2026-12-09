@@ -55,9 +55,7 @@ test("places pickup requests in a dedicated ReWear sidebar section", () => {
     expect(rewear?.items).toContainEqual({
         title: "Pickup Request",
         url: "/dashboard/general/rewear-requests",
-        permissions:
-            BitFieldSitePermission.MANAGE_FEEDBACK |
-            BitFieldSitePermission.VIEW_FEEDBACK,
+        permissions: BitFieldSitePermission.MANAGE_REWEAR,
     });
     expect(growth?.items?.some((item) => item.url === "/dashboard/general/rewear-requests")).toBe(false);
 });

@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { env } from "@/../env";
 import { BRAND_EVENTS } from "@/config/brand";
-import { orderQueries, refundQueries } from "@/lib/db/queries";
+import { karmaQueries, orderQueries, refundQueries } from "@/lib/db/queries";
 import { writeFinanceAuditEvent } from "@/lib/finance/audit";
 import { createOperationalAlert } from "@/lib/monitoring-sla/audit";
 import { analytics, revenue, userCache } from "@/lib/redis/methods";
@@ -31,8 +31,10 @@ export async function POST(req: NextRequest) {
         const payload = razorPayRefundWebhookSchema.parse(JSON.parse(body));
 
         const orderId = payload.payload.payment.entity.order_id;
-
-        const existingOrder = await orderQueries.getOrderById(orderId);
+        const checkoutOrderIds = await orderQueries.getOrderIdsByProviderOrderId(orderId);
+        const checkoutOrders = (await Promise.all(checkoutOrderIds.map(({ id }) => orderQueries.getOrderById(id))))
+            .filter((order): order is NonNullable<typeof order> => !!order);
+        const existingOrder = checkoutOrders[0] ?? await orderQueries.getOrderById(orderId);
         if (!existingOrder) throw new AppError("Order not found", "NOT_FOUND");
 
         switch (payload.event) {
@@ -52,6 +54,25 @@ export async function POST(req: NextRequest) {
                         manualOverrideReason:
                             "Refund processed by Razorpay webhook",
                     });
+                    const redemption = await karmaQueries.getReservedByProviderOrder(orderId);
+                    if (redemption) {
+                        const refundAmountPaise = Number(payload.payload.refund.entity.amount);
+                        const originalPaymentPaise = Number(payload.payload.payment.entity.amount);
+                        await karmaQueries.flagRefundForReview(
+                            orderId,
+                            refundAmountPaise === originalPaymentPaise
+                                ? `Full checkout refund ${payload.payload.refund.entity.id} is ready for automatic restoration`
+                                : `Refund ${payload.payload.refund.entity.id} needs merchandise attribution before Karma restoration`
+                        );
+                        if (refundAmountPaise === originalPaymentPaise) {
+                            await karmaQueries.resolveRefundReview({
+                                redemptionId: redemption.id,
+                                eligibleMerchandiseRefundedPaise: redemption.eligibleMerchandisePaise,
+                                actorUserId: "razorpay-webhook",
+                                reason: `Full checkout refund ${payload.payload.refund.entity.id}`,
+                            });
+                        }
+                    }
                     if (!recorded.statusChanged) break;
                     await writeFinanceAuditEvent({
                         actorId: "razorpay-webhook",
@@ -189,6 +210,18 @@ export async function POST(req: NextRequest) {
                         manualOverrideReason:
                             "Refund failed by Razorpay webhook",
                     });
+                    const redemption = await karmaQueries.getReservedByProviderOrder(orderId);
+                    if (redemption && Number(payload.payload.refund.entity.amount) === Number(payload.payload.payment.entity.amount) && redemption.refundedMerchandisePaise > 0) {
+                        await karmaQueries.flagRefundForReview(orderId, `Refund reversal ${payload.payload.refund.entity.id} requires Karma correction`);
+                        await karmaQueries.resolveRefundReview({
+                            redemptionId: redemption.id,
+                            eligibleMerchandiseRefundedPaise: 0,
+                            actorUserId: "razorpay-webhook",
+                            reason: `Full checkout refund reversal ${payload.payload.refund.entity.id}`,
+                        });
+                    } else if (redemption && redemption.refundedMerchandisePaise > 0) {
+                        await karmaQueries.flagRefundForReview(orderId, `Refund reversal ${payload.payload.refund.entity.id} needs cumulative refund review`);
+                    }
                     if (!recorded.statusChanged) break;
                     await writeFinanceAuditEvent({
                         actorId: "razorpay-webhook",

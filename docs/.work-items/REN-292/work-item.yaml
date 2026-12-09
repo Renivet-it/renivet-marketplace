@@ -1,0 +1,260 @@
+schema_version: "1.0"
+task:
+  id: REN-292
+  title: "Build ReWear Karma Points across pickup processing, wallet, email, and checkout"
+  source: linear
+  branch: ayanganguly333/ren-292-build-rewear-karma-points-across
+  status: READY_FOR_DEV
+  linear:
+    url: https://linear.app/renivet/issue/REN-292/build-rewear-karma-points-across-pickup-processing-wallet-email-and
+    priority: High
+    status: Backlog
+    team: Renivet
+    linear_branch: ayanganguly333/ren-292-build-rewear-karma-points-across
+risk:
+  initial_risk: L3
+  path_rule_risk: L3
+  semantic_risk: L3
+  final_risk: L3
+  reasons:
+    - "The feature credits and redeems financial-value points and changes order/payment/refund behavior."
+    - "The flow spans PII identity resolution, admin authorization, database migrations, concurrency, external email delivery, and payment callbacks."
+    - "The repository's existing ReWear request model has no status, registered customer identity, or measured impact outcome."
+  escalation_history: []
+investigation:
+  depth: dependency_tracing
+  investigated_areas:
+    - "Linear REN-292 and related delivered REN-286/REN-287 ReWear issues"
+    - "ReWear admin route and row table, tRPC router, request query/schema, and migration"
+    - "User schema, unique identity fields, auth/session and site permission conventions"
+    - "Existing swap-reward schemas/services to avoid conflating stamp rewards with points"
+    - "Checkout order schema, amounts, order creation, payment event receipts, Razorpay payment/refund webhooks, and swap-reward callback side effects"
+    - "Customer refund policy page and dynamic legal settings source (content not read from production)"
+    - "Resend email usage and current failure behavior"
+    - "Governance workflow, work-item contract, Critic instructions, and validation tooling"
+  excluded_areas:
+    - "Production database state and live customer records: not accessed; no production mutation is in scope"
+    - "Historical pickup allocation/backfill: no source measurements exist in inspected request schema; excluded pending explicit product scope"
+    - "General coupon/tax/shipping/order-policy redesign: only Karma checkout integration is relevant"
+    - "Swap reward redesign: existing stamp reward program remains separate"
+    - "Application test execution during SPEC: prohibited by renivet-spec boundary"
+  dependencies: [DEP-292-001, DEP-292-002, DEP-292-003, DEP-292-004, DEP-292-005, DEP-292-006]
+  integrations: [INT-292-001, INT-292-002, INT-292-003]
+  security_boundaries: [SEC-292-001, SEC-292-002, SEC-292-003]
+  state_transitions: [request_submitted, request_outcome_pending, request_outcome_processed, email_pending, email_sent, email_failed_retryable, redemption_reserved, payment_captured_debited, payment_failed_released, refund_compensated]
+  related_tests: [TEXP-292-001, TEXP-292-002, TEXP-292-003, TEXP-292-004, TEXP-292-005, TEXP-292-006, TEXP-292-007, TEXP-292-008, TEXP-292-009, TEXP-292-010, TEXP-292-011, TEXP-292-012]
+uncertainties:
+    - "Implementation planning must select the durable retry worker/alert ownership and scheduler based on existing deployment conventions."
+    - "Published refund-policy content is dynamic and was not read from production; approved Karma restoration rules in this spec govern this feature unless a later policy change is approved."
+requirements:
+  - { id: REQ-292-001, description: "Process impact data and status from a per-request action on the existing ReWear Pickup Requests table.", type: workflow }
+  - { id: REQ-292-002, description: "Validate identity and nonnegative finite inputs, enforce collected/recycled/upcycled aggregate bounds, and preserve admin-entered percentages as supplied impact-reporting fields subject to 0–100 range and combined maximum 100.", type: validation }
+  - { id: REQ-292-003, description: "Calculate recycled × 15 plus upcycled × 20 using decimal weights and round only the combined final total according to the approved tie rule.", type: calculation }
+  - { id: REQ-292-004, description: "Credit the resolved customer balance additively and append exactly one auditable ledger transaction per processed pickup outcome.", type: accounting }
+  - { id: REQ-292-005, description: "Send the required ReWear impact email and make delivery independently retryable without repeating allocation.", type: integration }
+  - { id: REQ-292-006, description: "Expose the customer's available Karma balance and paginated credit, redemption, and adjustment history.", type: customer_experience }
+  - { id: REQ-292-007, description: "Allow only full-balance redemption at ₹1 per point when the pre-redemption balance's minimum cart threshold is met.", type: checkout }
+  - { id: REQ-292-008, description: "Reserve, deduct, release, and compensate Karma points consistently with order/payment/refund lifecycle and idempotency.", type: financial_safety }
+  - { id: REQ-292-009, description: "Restrict ReWear processing to an approved site permission and scope customer wallet reads to the authenticated user.", type: security }
+  - { id: REQ-292-010, description: "Preserve existing ReWear intake, swap-stamp rewards, normal checkout, payment, and refund behavior.", type: compatibility }
+  - { id: REQ-292-011, description: "Provide durable, observable operator recovery for exhausted email retries and stuck point reservations without repeating mutations.", type: operability }
+  - { id: REQ-292-012, description: "Use exact bounded decimal and integer-point representations; reject unsupported weight/percentage precision/range or balance overflow before any mutation.", type: calculation_safety }
+  - { id: REQ-292-013, description: "Preserve Karma wallet value, ledger, outbox work, and reservations when customer accounts are merged into a surviving account.", type: account_lifecycle }
+scenarios:
+  - { id: SCN-292-001, description: "Admin processes valid request outcome through the row action and status transition.", requirement_ids: [REQ-292-001, REQ-292-002, REQ-292-003, REQ-292-004] }
+  - { id: SCN-292-002, description: "Invalid/ambiguous identity, negative/non-finite input, or over-limit totals are rejected without mutation.", requirement_ids: [REQ-292-002, REQ-292-009] }
+  - { id: SCN-292-003, description: "Decimal calculation rounds the combined amount once using the approved half-up rule.", requirement_ids: [REQ-292-003] }
+  - { id: SCN-292-004, description: "Repeated, retried, or concurrent admin submissions create one credit and one source ledger entry.", requirement_ids: [REQ-292-004] }
+  - { id: SCN-292-005, description: "Customer impact email succeeds or fails and can be retried independently from committed points.", requirement_ids: [REQ-292-005] }
+  - { id: SCN-292-006, description: "Customer reads only their own available balance and paginated transaction history.", requirement_ids: [REQ-292-006, REQ-292-009] }
+  - { id: SCN-292-007, description: "0/1/200/201 pre-redemption balances enforce zero, ₹1,499, and ₹2,499 thresholds with full-only discounts.", requirement_ids: [REQ-292-007] }
+  - { id: SCN-292-008, description: "Concurrent checkouts and duplicate payment callbacks cannot reserve or deduct the same points twice.", requirement_ids: [REQ-292-008] }
+  - { id: SCN-292-009, description: "Failed payment releases reservation without debit; authoritative capture debits exactly once.", requirement_ids: [REQ-292-008] }
+  - { id: SCN-292-010, description: "A single checkout redemption spans item-level orders under one payment; cumulative eligible merchandise refunds restore only the matching points once, while unattributable refunds wait for review and refund reversals cannot create negative balance.", requirement_ids: [REQ-292-008] }
+  - { id: SCN-292-011, description: "Unauthenticated or unauthorized actors cannot read or mutate sensitive request, wallet, or ledger data.", requirement_ids: [REQ-292-001, REQ-292-006, REQ-292-009] }
+  - { id: SCN-292-012, description: "Existing public pickup intake, swap rewards, ordinary orders, payment reconciliation, and refunds continue to work.", requirement_ids: [REQ-292-010] }
+  - { id: SCN-292-013, description: "Full balance exceeds payable amount; apply the approved all-or-nothing rule without a negative payable or silent partial-value consumption.", requirement_ids: [REQ-292-007, REQ-292-008] }
+  - { id: SCN-292-014, description: "Reservation release races with an authoritative payment capture; only an approved atomic transition may settle or release points.", requirement_ids: [REQ-292-008] }
+  - { id: SCN-292-015, description: "Admin-entered percentages pass the approved bounds and are retained for impact reporting without being silently recomputed from weights.", requirement_ids: [REQ-292-001, REQ-292-002] }
+  - { id: SCN-292-016, description: "Email attempts exhaust or outbox/reservation work is stuck; alert and operator replay/release preserve source idempotency.", requirement_ids: [REQ-292-005, REQ-292-008, REQ-292-011] }
+  - { id: SCN-292-017, description: "Weight/percentage precision or range or cumulative point balance exceeds supported NUMERIC storage bounds; reject before changing request status, ledger, balance, or email outbox.", requirement_ids: [REQ-292-002, REQ-292-003, REQ-292-004, REQ-292-012] }
+  - { id: SCN-292-018, description: "Merge accounts with points, ledger history, pending email, and active reservations; conserve value and history at the target, and abort atomically on overflow before source deletion.", requirement_ids: [REQ-292-013] }
+invariants:
+  - { id: INV-292-001, description: "Committed wallet balance equals the sum of committed signed Karma ledger deltas; balance and ledger updates are atomic." }
+  - { id: INV-292-002, description: "At most one credit exists per processed pickup outcome idempotency key." }
+  - { id: INV-292-003, description: "No invalid impact data or unresolved customer identity can mutate a wallet." }
+  - { id: INV-292-004, description: "Only a server-authorized admin can process an outcome; self-service ledger reads are scoped to the authenticated user." }
+  - { id: INV-292-005, description: "A customer's available points cannot be reserved or debited by concurrent orders more than once." }
+  - { id: INV-292-006, description: "Payment callback retries cannot duplicate debit; failed payment cannot leave a debit; refund compensation cannot duplicate." }
+  - { id: INV-292-007, description: "Email retry never changes the credit ledger or customer's point balance." }
+  - { id: INV-292-008, description: "Existing stamp rewards and unrelated payment/refund behavior remain isolated from Karma point mutations." }
+  - { id: INV-292-009, description: "Active checkout reservations reduce available-to-spend points without changing posted ledger balance; capture and release race through one authoritative conditional transition." }
+  - { id: INV-292-010, description: "Email delivery is at-least-once; retries and operator replay reuse the same allocation/outbox identity and never repeat credit." }
+  - { id: INV-292-011, description: "All decimal calculation is exact within the declared NUMERIC bounds; invalid precision/range and point-balance overflow fail before mutation." }
+  - { id: INV-292-012, description: "Account merge conserves posted Karma balance and reserved points, retains transaction/outbox identities and history, and commits before source identity deletion." }
+flows:
+  - { id: FLOW-292-001, description: "Authorize admin, load pickup request, resolve account per approved policy, validate outcome, compute points, atomically transition outcome/credit/ledger/outbox, then deliver/retry email.", state_transitions: [request_submitted, request_outcome_pending, request_outcome_processed, email_pending, email_sent, email_failed_retryable] }
+  - { id: FLOW-292-002, description: "Authenticate customer, lock/read authoritative balance, apply pre-redemption threshold, reserve full balance, bind reservation to order, then debit on unique captured payment or release on failure.", state_transitions: [redemption_reserved, payment_captured_debited, payment_failed_released] }
+  - { id: FLOW-292-003, description: "Consume authoritative refund/cancellation event, evaluate approved policy, and append an idempotent compensating ledger transaction.", state_transitions: [payment_captured_debited, refund_compensated] }
+dependencies:
+  - { id: DEP-292-001, name: "ReWear pickup persistence", purpose: "Store process status and impact outcome linked to the request", description: "Current request schema stores public contact/request details only; extend it with the approved Pending/In Progress/Completed/Cancelled lifecycle and validated measured outcome fields as specified in the design.", status: resolved }
+  - { id: DEP-292-002, name: "Customer account resolution", purpose: "Link a pickup request and entered email/mobile/customer ID to a users row", description: "Match the exact registered email to one existing user; block no-match, ambiguous matches, or conflicting supplied phone/customer ID. Do not create an account from admin-entered details.", status: resolved }
+  - { id: DEP-292-003, name: "Authorization grant", purpose: "Protect financial-value point issuance in admin UI and server mutation", description: "Introduce dedicated MANAGE_REWEAR site permission and grant it to the approved ReWear operations role; VIEW_FEEDBACK alone is insufficient.", status: resolved }
+  - { id: DEP-292-004, name: "Checkout amount basis and reservation", purpose: "Determine threshold and reserve points during concurrent payment attempts", description: "Orders record totals in rupees and item prices in paise; implement the approved post-discount merchandise subtotal threshold and hold reservations until authoritative payment state permits atomic settle/release.", status: resolved }
+  - { id: DEP-292-005, name: "Refund/cancellation policy", purpose: "Restore points in line with financial customer policy", description: "Existing order refund system supports partial/full refund events; implement the approved checkout-group redemption and cumulative pro-rata restoration using eligible merchandise after allocated product/coupon discounts, excluding delivery, tax, fees, and Karma. Hold unattributable refunds for authorized review.", status: resolved }
+  - { id: DEP-292-006, name: "Account merge integration", purpose: "Move wallet state before source identity deletion", description: "Existing account merge migrates orders and swap-reward history inside a database transaction; user approved preserving Karma balance, ledger, outbox, and reservations on the surviving account.", status: resolved }
+integrations:
+  - { id: INT-292-001, system: "PostgreSQL and Drizzle", purpose: "Persist request outcome, balance, ledger, checkout reservation, and email delivery state", failure_mode: "Partial writes, duplicate credits, overspending, or lost email retry state", retry_idempotency: "Database transaction, unique source/event keys, row locking or conditional updates" }
+  - { id: INT-292-002, system: "Razorpay payment/refund lifecycle", purpose: "Settle point reservations only on authoritative capture and compensate according to refund policy", failure_mode: "Repeated, delayed, duplicate, or out-of-order callbacks can corrupt a wallet", retry_idempotency: "Existing payment-event receipts plus unique Karma order/event ledger keys" }
+  - { id: INT-292-003, system: "Resend", purpose: "Deliver customer ReWear impact email", failure_mode: "Provider/network error after points have committed", retry_idempotency: "Durable outbox/delivery status separate from credit transaction" }
+personas:
+  - { id: PER-292-001, role: "ReWear operations admin", applicability: "Reviews a pickup request, sets its status, and records measured impact under approved permission." }
+  - { id: PER-292-002, role: "Customer", applicability: "Views own points balance/history and may redeem the full balance at checkout." }
+  - { id: PER-292-003, role: "Finance/release reviewer", applicability: "Approves high-consequence rounding, cart, refund, permission, and release decisions." }
+security_boundaries:
+  - { id: SEC-292-001, description: "Server-side ReWear outcome mutation requires an approved site permission; UI hiding is insufficient." }
+  - { id: SEC-292-002, description: "Customer identity is resolved to a canonical users row; user ID/customer ID/email supplied by client cannot override session or approved matching rules." }
+  - { id: SEC-292-003, description: "Customer balance and transaction endpoints derive identity from authenticated session and cannot expose another user's ledger." }
+business_rules:
+  - { id: BR-292-001, description: "Recycled points = recycled kg × 15; upcycled points = upcycled kg × 20; round combined result once at the approved final-point convention." }
+  - { id: BR-292-002, description: "1 Karma Point = ₹1; redemption is the complete available pre-redemption balance or none." }
+  - { id: BR-292-003, description: "A pre-redemption balance of 1–200 points requires ₹1,499 minimum cart; more than 200 points requires ₹2,499; zero cannot redeem." }
+  - { id: BR-292-004, description: "Collected/recycled/upcycled weights and percentages satisfy nonnegative, finite, and aggregate bounds before allocation." }
+  - { id: BR-292-005, description: "Payment confirmation, allocation, and refund adjustments use idempotent ledger events and retain original transaction history." }
+decisions:
+  - { id: DEC-292-001, question: "Which pickup status transition awards points?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Start Pending; allow In Progress, Completed, Cancelled. Award only on valid outcome submission that completes the request, atomically with outcome, balance, ledger, and outbox.", basis: "User approved the recommendation on 2026-12-09; request had no existing status lifecycle.", confidence: high, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-002, question: "How is the customer account matched?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Exact registered email must match one existing user; supplied phone/customer ID must not conflict. Block no-match or ambiguous cases; never create accounts from admin-entered details.", basis: "User approved the recommendation on 2026-12-09.", confidence: high, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-003, question: "How are exact half-point totals rounded?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Use decimal-safe arithmetic and half-up rounding once on the combined total.", basis: "User approved the recommendation on 2026-12-09.", confidence: high, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-004, question: "Which cart amount qualifies for the minimum threshold?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Merchandise subtotal after product/coupon discounts, excluding shipping and tax, before Karma discount.", basis: "User approved the recommendation on 2026-12-09.", confidence: high, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-005, question: "How are Karma points restored when a shared checkout payment spans item-level orders and is refunded?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Create one checkout-group redemption linked to the shared payment and all item orders; debit once. Define eligible merchandise as item value after allocated product/coupon discounts, excluding delivery, tax, fees, and Karma. Restore cumulatively by refunded eligible merchandise across the group / original group eligible merchandise, round cumulative points half-up and subtract prior restoration to avoid drift. Full checkout refund restores all. Hold unattributable refund amounts for authorized review, and keep wallet nonnegative/flag shortfall if a refund is reversed after spending restored points.", basis: "User approved the recommended basis on 2026-12-09; checkout code creates one order per item and associates child orders with shared payment identity.", confidence: high, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-006, question: "Which permission grants ReWear processing and point adjustment?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Use dedicated MANAGE_REWEAR site permission for the approved ReWear operations role; do not use VIEW_FEEDBACK.", basis: "User approved the recommended ReWear-specific permission on 2026-12-09.", confidence: medium, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-007, question: "Can an awarded outcome be edited?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Keep original outcome/credit immutable; append a correction as an adjustment with actor, reason, source, and timestamp.", basis: "User approved the adjustment recommendation on 2026-12-09.", confidence: high, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-008, question: "What if full point balance exceeds payable before Karma?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Reject redemption and preserve the full balance; do not cap or consume partial value.", basis: "User approved the recommendation on 2026-12-09.", confidence: high, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-009, question: "How do reservations affect balance and late payment capture?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Active reservations reduce available-to-spend points but remain outside posted ledger totals. Keep reservation while payment may capture; settle or release atomically on authoritative payment/order transition.", basis: "User approved the recommendation on 2026-12-09.", confidence: high, consequence: high, human_confirmation_required: true }
+  - { id: DEC-292-010, question: "How do manually entered impact percentages relate to weights?", class: RECOMMEND_CONTINUE, status: resolved, recommendation: "Preserve manual values with at most 18 fractional digits, validate each in 0-100 and combined sum at most 100, and do not derive/cross-check against kg.", basis: "The issue explicitly asks for admin-entered percentages; the fixed supported scale prevents silent database rounding while preserving ordinary decimal inputs.", confidence: high, consequence: medium, human_confirmation_required: false }
+  - { id: DEC-292-011, question: "How are decimal precision, storage bounds, and point overflow handled?", class: RECOMMEND_CONTINUE, status: resolved, recommendation: "Parse at most 20 integer and 18 fractional digits for weights and percentages exactly; store measurements as NUMERIC(38,18), points/balance as NUMERIC(38,0), use BigInt/fixed-scale arithmetic, and reject any input or aggregate overflow before mutation.", basis: "A finite supported domain is required to guarantee exact arithmetic and preserve manual impact values without silent database rounding; the bounds leave a very large domain and do not rely on JavaScript Number precision.", confidence: high, consequence: medium, human_confirmation_required: false }
+  - { id: DEC-292-012, question: "How should Karma transfer during verified account merge?", class: HUMAN_CONFIRMATION, status: resolved, recommendation: "Within the existing merge transaction, move source balance, ledger, outcome, email outbox, and active reservations to the surviving target, preserving IDs/history/idempotency; send pending email to target registered address; abort on overflow before source identity deletion.", basis: "User approved the recommendation on 2026-12-09; current account-merge flow migrates customer data before deleting the source identity.", confidence: high, consequence: high, human_confirmation_required: true }
+test_expectations:
+  - { id: TEXP-292-001, category: unit, classification: REQUIRED, reason: "Prove exact BigInt decimal calculation, final-only half-up rounding, weight and percentage scale/range handling, overflow rejection, and no mutation on invalid bounds.", scenarios: [SCN-292-001, SCN-292-002, SCN-292-003, SCN-292-017] }
+  - { id: TEXP-292-002, category: api, classification: REQUIRED, reason: "Prove request lookup, customer matching, authorization, atomic allocation, duplicate rejection, and additive balance behavior.", scenarios: [SCN-292-001, SCN-292-002, SCN-292-004, SCN-292-011] }
+  - { id: TEXP-292-003, category: integration, classification: REQUIRED, reason: "Prove DB uniqueness/transactions under repeated and concurrent allocations and ledger/balance consistency.", scenarios: [SCN-292-004] }
+  - { id: TEXP-292-004, category: external_integration, classification: REQUIRED, reason: "Prove the English impact email goes only to the matched registered email and contains all required fields; verify at-least-once success/failure/retry, exhaustion alert/replay, and no duplicate credit after outbox recovery.", scenarios: [SCN-292-005, SCN-292-016] }
+  - { id: TEXP-292-005, category: e2e, classification: REQUIRED, reason: "Prove customer-only wallet reads and checkout pre-balance threshold/full-only UI/API behavior.", scenarios: [SCN-292-006, SCN-292-007, SCN-292-011] }
+  - { id: TEXP-292-006, category: integration, classification: REQUIRED, reason: "Prove reservation concurrency and recovery, capture/release races, captured-payment idempotency, failure release, approved refund compensation, and legacy payment/reward regressions.", scenarios: [SCN-292-008, SCN-292-009, SCN-292-010, SCN-292-012, SCN-292-013, SCN-292-014, SCN-292-016] }
+  - { id: TEXP-292-007, category: ui_ux, classification: REQUIRED, reason: "Prove row-action placement, status editing, prefilled identity, impact fields, preview, validation feedback, and responsive table use.", scenarios: [SCN-292-001, SCN-292-002, SCN-292-012] }
+  - { id: TEXP-292-008, category: security, classification: REQUIRED, reason: "Prove server-side admin authorization, safe customer resolution, session-scoped balance/history, and no PII leakage.", scenarios: [SCN-292-002, SCN-292-006, SCN-292-011] }
+  - { id: TEXP-292-009, category: component, classification: REQUIRED, reason: "Prove UI/API preserve manually entered percentage values within the supported 18-digit fractional scale, reject excess precision without mutation, and validate individual/combined bounds without silently recomputing them from weights.", scenarios: [SCN-292-015, SCN-292-017] }
+  - { id: TEXP-292-010, category: integration, classification: REQUIRED, reason: "Prove alerts, operator recovery, and idempotent replay for stuck durable work.", scenarios: [SCN-292-016] }
+  - { id: TEXP-292-011, category: integration, classification: REQUIRED, reason: "Prove PostgreSQL NUMERIC boundaries, exact application BigInt conversion, cumulative balance overflow rejection, and transaction rollback on overflow.", scenarios: [SCN-292-017] }
+  - { id: TEXP-292-012, category: integration, classification: REQUIRED, reason: "Prove source and target wallet state migrates transactionally with ledger, outbox, and reservations preserved; pending email targets the survivor; overflow rolls back without source deletion.", scenarios: [SCN-292-018] }
+critic:
+  required: true
+  completed: true
+  artifact: CRITIQUE.md
+  reviewer: "independent fresh-context critic"
+  fresh_context: true
+  read_only: true
+  required_categories: [requirements_scenarios, failure_recovery, security_privacy, state_data_consistency, integrations_idempotency, compatibility_migration, observability_testability, assumptions_dependencies]
+  categories_reviewed: [requirements_scenarios, failure_recovery, security_privacy, state_data_consistency, integrations_idempotency, compatibility_migration, observability_testability, assumptions_dependencies]
+  findings:
+    - { id: CRIT-292-001, severity: DESIGN_BLOCKER, status: resolved, summary: "Full-balance redemption exceeding payable is rejected without consuming points (DEC-292-008)." }
+    - { id: CRIT-292-002, severity: DESIGN_BLOCKER, status: resolved, summary: "Reservations remain held while capture is possible and settle/release atomically against authoritative state (DEC-292-009)." }
+    - { id: CRIT-292-003, severity: MAJOR, status: resolved, summary: "Durable email retry and stuck-reservation alert/replay/recovery expectations are specified." }
+    - { id: CRIT-292-004, severity: MAJOR, status: resolved, summary: "Manual percentages, their validation semantics, and supported precision are explicit (DEC-292-010/011)." }
+    - { id: CRIT-292-005, severity: MINOR, status: resolved, summary: "Email delivery is explicitly at-least-once and may duplicate after provider acceptance before a crash." }
+    - { id: CRIT-292-006, severity: MINOR, status: resolved, summary: "Expand/contract rollout, history-preserving rollback, and no unmeasured historical backfill are specified." }
+    - { id: CRIT-292-007, severity: MAJOR, status: resolved, summary: "Exact weight/percentage and point storage bounds reject precision/range/overflow before mutation (DEC-292-011)." }
+    - { id: CRIT-292-008, severity: MAJOR, status: resolved, summary: "Account merge conserves Karma wallet/ledger/outbox/reservations in the existing merge transaction (DEC-292-012)." }
+    - { id: CRIT-292-009, severity: DESIGN_BLOCKER, status: resolved, summary: "Stale SPEC prose about pending account-merge and permission choices was reconciled with approved DEC-292-006/012." }
+    - { id: CRIT-292-010, severity: MAJOR, status: resolved, summary: "Resolved identity/authorization dependency prose and percentage scenario semantics were corrected." }
+    - { id: CRIT-292-011, severity: MAJOR, status: resolved, summary: "Percentage input precision now matches NUMERIC(38,18), preserving entered values without database rounding." }
+    - { id: CRIT-292-012, severity: MINOR, status: resolved, summary: "Stale payment-capture decision wording was reconciled with DEC-292-009." }
+    - { id: CRIT-292-013, severity: MAJOR, status: resolved, summary: "User-approved checkout-group redemption and cumulative eligible-merchandise refund basis are specified in DEC-292-005." }
+approval:
+  state: APPROVED
+  design_blockers: []
+  approved_by: "Renivet engineering governance — L3 Critic gate"
+traceability:
+  requirement_to_scenarios:
+    - { requirement_id: REQ-292-001, scenario_ids: [SCN-292-001, SCN-292-011] }
+    - { requirement_id: REQ-292-002, scenario_ids: [SCN-292-001, SCN-292-002] }
+    - { requirement_id: REQ-292-003, scenario_ids: [SCN-292-001, SCN-292-003] }
+    - { requirement_id: REQ-292-004, scenario_ids: [SCN-292-001, SCN-292-004] }
+    - { requirement_id: REQ-292-005, scenario_ids: [SCN-292-005] }
+    - { requirement_id: REQ-292-006, scenario_ids: [SCN-292-006, SCN-292-011] }
+    - { requirement_id: REQ-292-007, scenario_ids: [SCN-292-007] }
+    - { requirement_id: REQ-292-008, scenario_ids: [SCN-292-008, SCN-292-009, SCN-292-010] }
+    - { requirement_id: REQ-292-009, scenario_ids: [SCN-292-002, SCN-292-006, SCN-292-011] }
+    - { requirement_id: REQ-292-010, scenario_ids: [SCN-292-012] }
+    - { requirement_id: REQ-292-011, scenario_ids: [SCN-292-016] }
+    - { requirement_id: REQ-292-012, scenario_ids: [SCN-292-017] }
+    - { requirement_id: REQ-292-013, scenario_ids: [SCN-292-018] }
+  scenario_to_invariants:
+    - { scenario_id: SCN-292-001, invariant_ids: [INV-292-001, INV-292-002, INV-292-003, INV-292-004] }
+    - { scenario_id: SCN-292-002, invariant_ids: [INV-292-003, INV-292-004] }
+    - { scenario_id: SCN-292-003, invariant_ids: [INV-292-001] }
+    - { scenario_id: SCN-292-004, invariant_ids: [INV-292-001, INV-292-002] }
+    - { scenario_id: SCN-292-005, invariant_ids: [INV-292-007] }
+    - { scenario_id: SCN-292-006, invariant_ids: [INV-292-004] }
+    - { scenario_id: SCN-292-007, invariant_ids: [INV-292-005] }
+    - { scenario_id: SCN-292-008, invariant_ids: [INV-292-005, INV-292-006] }
+    - { scenario_id: SCN-292-009, invariant_ids: [INV-292-005, INV-292-006] }
+    - { scenario_id: SCN-292-010, invariant_ids: [INV-292-001, INV-292-006] }
+    - { scenario_id: SCN-292-011, invariant_ids: [INV-292-004] }
+    - { scenario_id: SCN-292-012, invariant_ids: [INV-292-008] }
+    - { scenario_id: SCN-292-013, invariant_ids: [INV-292-005] }
+    - { scenario_id: SCN-292-014, invariant_ids: [INV-292-005, INV-292-006, INV-292-009] }
+    - { scenario_id: SCN-292-015, invariant_ids: [INV-292-003] }
+    - { scenario_id: SCN-292-016, invariant_ids: [INV-292-007, INV-292-009, INV-292-010] }
+    - { scenario_id: SCN-292-017, invariant_ids: [INV-292-001, INV-292-011] }
+    - { scenario_id: SCN-292-018, invariant_ids: [INV-292-001, INV-292-007, INV-292-009, INV-292-010, INV-292-011, INV-292-012] }
+  scenario_to_test_expectations:
+    - { scenario_id: SCN-292-001, test_expectation_ids: [TEXP-292-001, TEXP-292-002, TEXP-292-007] }
+    - { scenario_id: SCN-292-002, test_expectation_ids: [TEXP-292-001, TEXP-292-002, TEXP-292-007, TEXP-292-008] }
+    - { scenario_id: SCN-292-003, test_expectation_ids: [TEXP-292-001] }
+    - { scenario_id: SCN-292-004, test_expectation_ids: [TEXP-292-002, TEXP-292-003] }
+    - { scenario_id: SCN-292-005, test_expectation_ids: [TEXP-292-004] }
+    - { scenario_id: SCN-292-006, test_expectation_ids: [TEXP-292-005, TEXP-292-008] }
+    - { scenario_id: SCN-292-007, test_expectation_ids: [TEXP-292-005] }
+    - { scenario_id: SCN-292-008, test_expectation_ids: [TEXP-292-006] }
+    - { scenario_id: SCN-292-009, test_expectation_ids: [TEXP-292-006] }
+    - { scenario_id: SCN-292-010, test_expectation_ids: [TEXP-292-006] }
+    - { scenario_id: SCN-292-011, test_expectation_ids: [TEXP-292-002, TEXP-292-005, TEXP-292-008] }
+    - { scenario_id: SCN-292-012, test_expectation_ids: [TEXP-292-006, TEXP-292-007] }
+    - { scenario_id: SCN-292-013, test_expectation_ids: [TEXP-292-006] }
+    - { scenario_id: SCN-292-014, test_expectation_ids: [TEXP-292-006] }
+    - { scenario_id: SCN-292-015, test_expectation_ids: [TEXP-292-009] }
+    - { scenario_id: SCN-292-016, test_expectation_ids: [TEXP-292-004, TEXP-292-006, TEXP-292-010] }
+    - { scenario_id: SCN-292-017, test_expectation_ids: [TEXP-292-001, TEXP-292-011] }
+    - { scenario_id: SCN-292-018, test_expectation_ids: [TEXP-292-012] }
+implementation_review:
+  artifact: REVIEW.md
+  result: REVIEW_FAILED
+  base_branch: origin/master
+  base_commit: "d0274dba77a064a074f05af13990a5a31d33f8a1"
+  head_commit: "d0274dba77a064a074f05af13990a5a31d33f8a1"
+  pr_url: null
+  material_drift: NO_DRIFT
+  reconciliation:
+    requirements: PARTIAL
+    scenarios: FAIL
+    invariants: FAIL
+    architecture: PARTIAL
+    security: PARTIAL
+    test_coverage: FAIL
+    scope: PASS
+  blocking_findings:
+    - "REV-001: Add an authorized audited resolution path for stale provider-bound reservations."
+    - "REV-002: Add required feature coverage for financial, identity, retry, security, and merge scenarios."
+  required_actions:
+    - "Provide staff a safe, authorized, audited settle/release action for stale reservations using authoritative payment state."
+    - "Add/run the required API, persistence/concurrency, email, checkout/payment/refund, UI/security, and merge tests."
+    - "Obtain a complete typecheck and clean full-suite run, then rerun renivet-review."
+  evidence:
+    - "Retrieved Linear REN-292 and compared the approved contract with the uncommitted feature branch diff from origin/master; merge base and HEAD are both d0274dba77a064a074f05af13990a5a31d33f8a1."
+    - "Server-side basket pricing, paise conversions, grouped payment settlement, refund review, surviving-account email reassignment, retry alerts, and reservation alerts are present in the inspected implementation."
+    - "The admin UI lists stuck reservations but has no audited resolution action; TEXP-292-002 through TEXP-292-012 lack feature-specific test coverage."
+    - "Outside this review, a full bun test run passed with 902 passed/4 skipped; the later full rerun had one unrelated festive UI timeout, and focused ReWear/site tests passed 8/8."
+    - "Typecheck was attempted but interrupted after exceeding the execution window; no complete typecheck result is available."
+    - "Governance validation passed after updating this review artifact and result."
+  governance_reentry_required: false
