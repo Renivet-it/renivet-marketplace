@@ -37,6 +37,8 @@ export const karmaEmailStatusEnum = pgEnum("karma_email_status", [
     "sent",
     "retryable",
     "exhausted",
+    "skipped",
+    "needs_review",
 ]);
 
 export const karmaWallets = pgTable("karma_wallets", {
@@ -131,7 +133,11 @@ export const karmaEmailOutbox = pgTable(
         userId: text("user_id")
             .notNull()
             .references(() => users.id, { onDelete: "cascade" }),
-        recipientEmail: text("recipient_email").notNull(),
+        channel: text("channel", { enum: ["email", "whatsapp"] }).notNull().default("email"),
+        recipientEmail: text("recipient_email"),
+        recipientPhone: text("recipient_phone"),
+        phoneGeneration: uuid("phone_generation"),
+        providerMessageId: text("provider_message_id"),
         payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
         status: karmaEmailStatusEnum("status").notNull().default("pending"),
         attempts: integer("attempts").notNull().default(0),
@@ -141,6 +147,10 @@ export const karmaEmailOutbox = pgTable(
         ...timestamps,
     },
     (table) => ({
+        validDestination: check("karma_email_outbox_destination_check", sql`
+            (${table.channel} = 'email' AND ${table.recipientEmail} IS NOT NULL AND ${table.recipientPhone} IS NULL AND ${table.phoneGeneration} IS NULL)
+            OR (${table.channel} = 'whatsapp' AND ${table.recipientEmail} IS NULL AND ${table.recipientPhone} IS NOT NULL AND ${table.phoneGeneration} IS NOT NULL)
+        `),
         dueIdx: index("karma_email_outbox_due_idx").on(
             table.status,
             table.nextAttemptAt

@@ -172,7 +172,7 @@ async function migrateAccountData(sourceUserId: string, targetUserId: string) {
             UPDATE karma_email_outbox
             SET user_id = ${targetUserId},
                 recipient_email = CASE
-                    WHEN status = 'sent' THEN recipient_email
+                    WHEN status = 'sent' OR channel = 'whatsapp' THEN recipient_email
                     ELSE (SELECT email FROM users WHERE id = ${targetUserId})
                 END,
                 updated_at = NOW()

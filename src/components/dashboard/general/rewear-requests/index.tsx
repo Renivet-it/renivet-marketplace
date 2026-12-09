@@ -107,9 +107,10 @@ function RewearRequestAction({
                     : { requestId: request.id, status }
             );
             if (status === "completed") {
-                toast.success(
-                    `Credited ${result.points} Karma Points${result.emailSent ? " and sent the impact email" : "; the impact email is queued for retry"}`
-                );
+                toast.success(`Credited ${result.points} Karma Points`);
+                if (result.deliveryStatus === "skipped") {
+                    toast.info("WhatsApp was skipped because the verified number or ReWear opt-in could not be confirmed.");
+                }
             } else {
                 toast.success(`Request marked ${status.replace("_", " ")}`);
             }
@@ -167,13 +168,21 @@ function RewearRequestAction({
                             </p>
                             <dl className="grid gap-2 text-sm sm:grid-cols-2">
                                 <div>Total collected: {request.collectedWeightKg} kg</div>
-                                <div>Account: {request.registeredEmail}</div>
+                                <div>Account: {request.registeredEmail ?? "Verified mobile number"}</div>
                                 <div>Recycled: {request.recycledWeightKg} kg ({request.recycledPercentage}%)</div>
                                 <div>Upcycled: {request.upcycledWeightKg} kg ({request.upcycledPercentage}%)</div>
                             </dl>
                             {request.emailStatus && (
                                 <p className="text-sm text-muted-foreground">
-                                    Impact email: {request.emailStatus}
+                                    {request.notificationChannel === "whatsapp" ? "WhatsApp" : "Impact email"}: {
+                                        request.emailStatus === "sent" && request.notificationChannel === "whatsapp"
+                                            ? "Submitted to Twilio"
+                                            : request.emailStatus === "needs_review"
+                                                ? "Needs review"
+                                                : request.emailStatus === "skipped"
+                                                    ? "Not sent (check consent and verified number)"
+                                                    : request.emailStatus
+                                    }
                                 </p>
                             )}
                             {request.emailStatus === "exhausted" && request.emailOutboxId && (
@@ -186,14 +195,15 @@ function RewearRequestAction({
                                             const result = await retryEmail.mutateAsync({
                                                 outboxId: request.emailOutboxId!,
                                             });
-                                            toast.success(result.sent ? "Impact email sent" : "Impact email remains queued for retry");
+                                            if (result.sent) toast.success("Notification submitted");
+                                            else toast.info("Check the notification status for the retry outcome.");
                                             router.refresh();
                                         } catch (error) {
-                                            toast.error(error instanceof Error ? error.message : "Could not retry email");
+                                            toast.error(error instanceof Error ? error.message : "Could not retry notification");
                                         }
                                     }}
                                 >
-                                    {retryEmail.isPending ? "Retrying…" : "Retry impact email"}
+                                    {retryEmail.isPending ? "Retrying…" : "Retry notification"}
                                 </Button>
                             )}
                             <Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button>
@@ -221,7 +231,8 @@ function RewearRequestAction({
                                         </label>
                                         <label className="grid gap-1.5 text-sm font-medium">
                                             <span>Registered email</span>
-                                            <Input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+                                            <Input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+                                            <span className="text-xs text-muted-foreground">Leave blank for an account registered by mobile only.</span>
                                         </label>
                                         <label className="grid gap-1.5 text-sm font-medium">
                                             <span>Mobile number</span>
@@ -405,7 +416,8 @@ export function RewearRequestsTable({
                                     <td className="whitespace-nowrap p-4">{request.status.replace("_", " ")}</td>
                                     <td className="whitespace-nowrap p-4">
                                         {request.awardedPoints ?? "—"}
-                                        {request.emailStatus === "exhausted" && <span className="ml-1 text-xs text-destructive">Email needs retry</span>}
+                                        {request.emailStatus === "exhausted" && <span className="ml-1 text-xs text-destructive">Notification needs retry</span>}
+                                        {request.emailStatus === "needs_review" && <span className="ml-1 text-xs text-destructive">Notification needs review</span>}
                                     </td>
                                     <td className="max-w-[220px] p-4 text-muted-foreground">{request.categoryNote || "—"}</td>
                                     <td className="sticky right-0 z-10 border-l bg-white px-4 py-2 text-right">

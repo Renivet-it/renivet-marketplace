@@ -20,7 +20,8 @@ export const rewearPickupRequestSchema = z.object({
     awardedPoints: z.string().nullable(),
     processedBy: z.string().nullable(),
     emailOutboxId: z.string().uuid().nullable().optional(),
-    emailStatus: z.enum(["pending", "sending", "sent", "retryable", "exhausted"]).nullable().optional(),
+    emailStatus: z.enum(["pending", "sending", "sent", "retryable", "exhausted", "skipped", "needs_review"]).nullable().optional(),
+    notificationChannel: z.enum(["email", "whatsapp"]).nullable().optional(),
     processedAt: z.union([z.string(), z.date()]).nullable().transform((value) =>
         value === null ? null : new Date(value)
     ),
@@ -50,7 +51,7 @@ export type CreateRewearPickupRequest = z.infer<
 
 const processRewearOutcomeFields = {
     customerName: z.string().trim().min(1).max(200),
-    registeredEmail: z.string().trim().email(),
+    registeredEmail: z.string().trim().email().or(z.literal("")).optional(),
     mobileNumber: z.string().trim().min(10).max(32),
     customerId: z.string().trim().max(128).optional(),
     totalCollectedKg: z.string().trim().regex(/^\d{1,20}(\.\d{1,18})?$/, "Enter up to 20 whole and 18 decimal digits"),

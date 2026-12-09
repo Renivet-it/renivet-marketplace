@@ -2,17 +2,17 @@
 
 ## Executive Result
 
-**REVIEW_FAILED — NO_DRIFT.** The primary workflow and safeguards are implemented on branch `ayanganguly333/ren-292-build-rewear-karma-points-across`. The approved feature contract is not fully evidenced: operator recovery for stale provider-bound reservations is incomplete, and most required feature-specific tests are missing. Base and HEAD are both `d0274dba77a064a074f05af13990a5a31d33f8a1`; governance re-entry is not required.
+**REVIEW_FAILED — NO_DRIFT.** The primary workflow and safeguards are implemented on branch `ayanganguly333/ren-292-build-rewear-karma-points-across`. The approved feature contract is not fully evidenced: operator recovery for stale provider-bound reservations is incomplete, and most required feature-specific tests are missing. The comparison uses the base and HEAD below plus the working diff. Governance re-entry is not required.
 
 ## Review Scope and Git Evidence
 
 - Retrieved Linear issue REN-292 (High priority, Backlog) and compared the current branch with `origin/master`.
 - Repository root: `C:/Personal Projects/renivet-marketplace/.worktrees/rewear-karma-points`.
-- Merge base and HEAD: `d0274dba77a064a074f05af13990a5a31d33f8a1`. No PR URL. Application and governance changes are uncommitted on the feature branch.
+- Merge base `d0274dba77a064a074f05af13990a5a31d33f8a1`, HEAD `32a6e3358a6ce0e0b69e7b7530440c77bf4ef4ee`, plus the uncommitted WhatsApp follow-up. No PR URL.
 - Work item `docs/.work-items/REN-292/work-item.yaml` is `READY_FOR_DEV`, `APPROVED`, has no design blockers, and passed governance validation before this review update.
 - The implementation adds the request workflow and schema, wallet and ledger, email outbox/worker, checkout reservation and settlement, checkout-group refund handling, account merge migration, and admin/customer UI.
-- Static typecheck was attempted but did not finish within the available execution window. A previous attempt reported repository TypeScript diagnostics, including legacy payment/order paths; this review does not claim a clean typecheck.
-- Tests were executed outside the review: a full `bun test` run passed with 902 passed and 4 skipped; a later rerun had 901 passed, 4 skipped, and one unrelated festive UI test timed out. The focused ReWear calculation and permission tests passed (8 passed). The review itself did not execute tests.
+- The project typecheck reports repository diagnostics, including existing finance and dashboard paths. A clean typecheck has not been established.
+- Checks executed outside REVIEW include 909 Bun tests passed with 4 skipped, the isolated PostgreSQL-compatible 0269 to 0270 migration check, and read-only Twilio verification of the approved Utility template, its seven variables, preserved line breaks, and static profile URL.
 
 ## Requirement Reconciliation
 
@@ -43,6 +43,8 @@
 
 ## Security and Integration Review
 
+- `DEC-292-002`, `REQ-292-005`, `SCN-292-005`, and `SCN-292-016`: the WhatsApp branch in `rewear-pickup.ts` requires a unique, verified phone-only account and the original pickup phone match. `dpdp.ts` stores scoped opt-in with the phone generation. `0270_ren292_rewear_whatsapp.sql` rotates the generation on phone or verification changes. `karma-email.ts` rechecks current eligibility, and the worker holds expired WhatsApp attempts for review without replay. The dedicated Twilio sender records acceptance and omits payload logging. Normalization, consent and template mapping have unit coverage. Live worker delivery, merge concurrency, and lossy provider transport still lack end-to-end evidence.
+
 - `SEC-292-001`–`SEC-292-003`: **PARTIAL**. The inspected code enforces `MANAGE_REWEAR`, resolves account identity on the server, and derives wallet ownership from the authenticated user. No new authorization/IDOR feature test covers these boundaries.
 - Payment integrations reconcile the provider order, payment ID, currency, checkout amount, and server-persisted eligible merchandise before capture. Duplicate capture is guarded by redemption state and ledger idempotency. These assertions need dedicated callback and concurrency tests.
 - Refund integrations group child orders by provider checkout and place unattributable partial refunds into authorized review. Cumulative restoration and reversal corrections are present but lack repeated/out-of-order event tests.
@@ -56,7 +58,7 @@ The implementation changes remain within REN-292's approved scope: existing ReWe
 
 - `TEXP-292-001` has focused calculation coverage in `src/lib/rewear/karma.test.ts` for decimal arithmetic, half-up rounding, bounds, and invalid inputs.
 - `TEXP-292-002`–`TEXP-292-012` remain required but do not have corresponding feature API, database/concurrency, email, checkout/payment/refund, UI/security, or merge integration coverage in the changed diff. Overall test coverage is **FAIL** (REV-002).
-- Test execution evidence is recorded above; the full suite's second run hit one unrelated 5-second festive UI timeout while typechecking was also running. No complete typecheck result is available.
+- The migration and template metadata checks do not demonstrate live WhatsApp delivery or worker concurrency.
 
 ## Findings
 
@@ -74,7 +76,7 @@ The implementation changes remain within REN-292's approved scope: existing ReWe
 - Severity: BLOCKER
 - Category: test
 - Description: Most required REN-292 feature test expectations have no matching feature-specific test evidence; only point calculation has focused new unit tests.
-- Evidence: `TEXP-292-001`–`TEXP-292-012`; new coverage is limited to `src/lib/rewear/karma.test.ts` and the updated existing sidebar assertion in `src/config/site.test.ts`.
+- Evidence: `TEXP-292-001`–`TEXP-292-012`; the calculator, sidebar and new `src/lib/rewear/whatsapp.test.ts` add unit coverage. Required provider delivery and financial concurrency integration coverage remains incomplete.
 - Impact: Allocation idempotency, identity/auth boundaries, email retry, checkout concurrency, payment callbacks, refunds/reversals, merge rollback, and migration behavior remain unproven.
 - Recommendation: Add and run the applicable unit, API, database/concurrency, integration, UI/security, and account-merge tests specified by the approved contract.
 

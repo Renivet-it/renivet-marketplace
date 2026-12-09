@@ -1,9 +1,40 @@
 import twilio from "twilio";
+import { REWEAR_WHATSAPP_CONTENT_SID } from "@/lib/rewear/whatsapp";
 
 const client = twilio(
     process.env.TWILIO_ACCOUNT_SID,
     process.env.TWILIO_AUTH_TOKEN
 );
+
+export async function sendRewearKarmaWhatsApp(
+    phone: string,
+    variables: Record<number, string>,
+): Promise<
+    { status: "sent"; providerMessageId: string } |
+    { status: "retryable" | "exhausted" | "needs_review"; error: string }
+> {
+    const from = process.env.TWILIO_WHATSAPP_NUMBER;
+    if (!from || !process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN) {
+        return { status: "exhausted", error: "Twilio WhatsApp sender is not configured." };
+    }
+    try {
+        const message = await client.messages.create({
+            from,
+            to: `whatsapp:${phone}`,
+            contentSid: REWEAR_WHATSAPP_CONTENT_SID,
+            contentVariables: JSON.stringify(variables),
+        });
+        return { status: "sent", providerMessageId: message.sid };
+    } catch (error) {
+        const status = error && typeof error === "object" && "status" in error
+            ? error.status : undefined;
+        if (status === 429) return { status: "retryable", error: "Twilio rate limited the request." };
+        if (typeof status === "number" && status >= 400 && status < 500 && status !== 408) {
+            return { status: "exhausted", error: `Twilio rejected the request (HTTP ${status}).` };
+        }
+        return { status: "needs_review", error: "Twilio did not return a definitive outcome." };
+    }
+}
 
 export async function sendWhatsAppMessage({
     recipientPhoneNumber,

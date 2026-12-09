@@ -49,7 +49,7 @@ export const rewearPickupRequests = pgTable("rewear_pickup_requests", {
     `),
     completedOutcome: check("rewear_pickup_requests_completed_outcome_check", sql`
         ${table.status} <> 'completed' OR (
-            ${table.customerUserId} IS NOT NULL AND ${table.registeredEmail} IS NOT NULL AND
+            ${table.customerUserId} IS NOT NULL AND
             ${table.collectedWeightKg} IS NOT NULL AND ${table.recycledWeightKg} IS NOT NULL AND
             ${table.upcycledWeightKg} IS NOT NULL AND ${table.recycledPercentage} IS NOT NULL AND
             ${table.upcycledPercentage} IS NOT NULL AND ${table.awardedPoints} IS NOT NULL AND

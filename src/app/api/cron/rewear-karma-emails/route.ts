@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
     }
 
     try {
-        const due = await rewearPickupQueries.claimDueEmails(50);
+        const heldWhatsApp = await rewearPickupQueries.holdExpiredWhatsAppAttempts();
         const releasedReservations = await karmaQueries.releaseExpiredUnboundReservations();
         const stuckReservations = await karmaQueries.listStuckReservations(60, 100);
         await Promise.all(stuckReservations.map((reservation) => createOperationalAlert({
@@ -26,14 +26,18 @@ export async function GET(request: NextRequest) {
             dedupeKey: `rewear-karma-reservation-stuck:${reservation.id}`,
             metadata: { providerOrderId: reservation.providerOrderId, userId: reservation.userId },
         })));
-        const results = await Promise.all(
-            due.map((item) => deliverClaimedRewearKarmaEmail(item.id))
+        const due = await rewearPickupQueries.claimDueEmails(50);
+        const outcomes = await Promise.allSettled(
+            due.map(deliverClaimedRewearKarmaEmail)
         );
+        const results = outcomes.flatMap((outcome) => outcome.status === "fulfilled" ? [outcome.value] : []);
         return NextResponse.json({
             ok: true,
             claimed: due.length,
             sent: results.filter((result) => result.sent).length,
-            retryable: results.filter((result) => !result.sent && result.claimed).length,
+            retryable: results.filter((result) => result.deliveryStatus === "retryable").length,
+            heldWhatsApp: heldWhatsApp.length,
+            workerErrors: outcomes.length - results.length,
             releasedUnboundReservations: releasedReservations.length,
             stuckReservationsAlerted: stuckReservations.length,
         });

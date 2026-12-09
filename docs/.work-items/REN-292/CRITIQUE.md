@@ -89,3 +89,6 @@ The independent review remains a record of the design as reviewed. The two DESIG
 - Backward compatibility and migration: reviewed; expand/contract and existing-flow regression expectations are specified.
 - Observability, operability, and testability: reviewed; alerting, operator recovery, and linked test expectations are specified.
 - Assumptions, dependencies, and unresolved decisions: reviewed; no remaining unresolved Class C decisions or dependency approval gaps.
+# Independent Critic follow-up: phone-only WhatsApp
+
+Fresh-context reviewer `rewear_whatsapp_critic` performed a read-only review of the ReWear follow-up, covering requirements, edge cases, privacy and authorization, state consistency, integrations, compatibility, observability, and dependencies. The review identified gaps in consent scope, phone verification changes, provider logging, and retries after uncertain outcomes. The revised SPEC binds a separate ReWear opt-in to the phone verification generation, removes message payload logging, and holds uncertain sends without retry. The work item records these rules and provider metadata confirmed the template is approved as Utility. Existing percentages are already derived from weight per the user's separate approval, now reflected in DEC-292-010.

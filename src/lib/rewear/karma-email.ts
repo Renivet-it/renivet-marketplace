@@ -1,15 +1,51 @@
 import { env } from "@/../env";
 import { rewearPickupQueries } from "@/lib/db/queries";
+import { financeComplianceQueries } from "@/lib/db/queries/finance-compliance";
+import { db } from "@/lib/db";
+import { users } from "@/lib/db/schema";
 import { resend } from "@/lib/resend";
 import { createOperationalAlert } from "@/lib/monitoring-sla/audit";
+import { sendRewearKarmaWhatsApp } from "@/lib/whatsapp";
+import { eq } from "drizzle-orm";
+import { hasRewearWhatsAppConsent, isSyntheticRewearEmail, normalizeRewearPhone, rewearWhatsAppVariables } from "./whatsapp";
 import RewearKarmaImpactEmail, {
     type RewearKarmaImpactEmailData,
 } from "@/lib/resend/emails/rewear-karma-impact";
 
-async function sendClaimedEmail(outbox: NonNullable<Awaited<ReturnType<typeof rewearPickupQueries.getEmailOutbox>>>) {
+type ClaimedNotification = NonNullable<Awaited<ReturnType<typeof rewearPickupQueries.getEmailOutbox>>>;
+
+async function sendClaimedWhatsApp(claim: ClaimedNotification) {
+    const [customer, consent] = await Promise.all([
+        db.query.users.findFirst({ where: eq(users.id, claim.userId) }),
+        financeComplianceQueries.getLatestConsent(claim.userId, "rewear_whatsapp_notifications"),
+    ]);
+    const current = await rewearPickupQueries.getEmailOutbox(claim.id);
+    if (!current || current.status !== "sending" || current.attempts !== claim.attempts) {
+        return { sent: false, claimed: false, deliveryStatus: current?.status ?? null };
+    }
+    const phone = normalizeRewearPhone(customer?.phone);
+    if (current.userId !== claim.userId || !phone || !customer?.isPhoneVerified ||
+        phone !== current.recipientPhone || customer.rewearPhoneGeneration !== current.phoneGeneration ||
+        !hasRewearWhatsAppConsent(consent, customer.rewearPhoneGeneration)) {
+        const result = await rewearPickupQueries.finishWhatsAppAttempt(
+            claim.id, claim.attempts, "skipped", { error: "ReWear opt-in or verified destination is no longer valid." },
+        );
+        return { sent: false, claimed: true, deliveryStatus: result?.status ?? null };
+    }
+    const impact = current.payload as unknown as RewearKarmaImpactEmailData;
+    const result = await sendRewearKarmaWhatsApp(phone, rewearWhatsAppVariables(impact));
+    const saved = await rewearPickupQueries.finishWhatsAppAttempt(claim.id, claim.attempts, result.status, result);
+    return { sent: result.status === "sent", claimed: true, deliveryStatus: saved?.status ?? null };
+}
+
+async function sendClaimedEmail(outbox: ClaimedNotification) {
+    if (outbox.channel === "whatsapp") return sendClaimedWhatsApp(outbox);
     const impact = outbox.payload as unknown as RewearKarmaImpactEmailData;
 
     try {
+        if (!outbox.recipientEmail || isSyntheticRewearEmail(outbox.recipientEmail, outbox.userId)) {
+            throw new Error("A registered email address is required for delivery.");
+        }
         const result = await resend.emails.send({
             from: env.RESEND_EMAIL_FROM,
             to: outbox.recipientEmail,
@@ -20,7 +56,7 @@ async function sendClaimedEmail(outbox: NonNullable<Awaited<ReturnType<typeof re
         await rewearPickupQueries.updateEmailDelivery(outbox.id, {
             status: "sent",
         });
-        return { sent: true, claimed: true };
+        return { sent: true, claimed: true, deliveryStatus: "sent" as const };
     } catch (error) {
         const message =
             error instanceof Error ? error.message : "Email delivery failed";
@@ -51,20 +87,16 @@ async function sendClaimedEmail(outbox: NonNullable<Awaited<ReturnType<typeof re
                 console.error("Failed to create ReWear Karma email exhaustion alert", alertError);
             }
         }
-        return { sent: false, claimed: true, error: message };
+        return { sent: false, claimed: true, error: message, deliveryStatus: saved?.status ?? null };
     }
 }
 
 export async function deliverRewearKarmaEmail(outboxId: string) {
     const outbox = await rewearPickupQueries.claimEmail(outboxId);
-    if (!outbox) return { sent: false, claimed: false };
+    if (!outbox) return { sent: false, claimed: false, deliveryStatus: null };
     return sendClaimedEmail(outbox);
 }
 
-export async function deliverClaimedRewearKarmaEmail(outboxId: string) {
-    const outbox = await rewearPickupQueries.getEmailOutbox(outboxId);
-    if (!outbox || outbox.status !== "sending") {
-        return { sent: false, claimed: false };
-    }
+export async function deliverClaimedRewearKarmaEmail(outbox: ClaimedNotification) {
     return sendClaimedEmail(outbox);
 }

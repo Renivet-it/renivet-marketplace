@@ -36,6 +36,7 @@ export const dpdpConsentTypes = [
     "data_processing",
     "marketing_emails",
     "whatsapp_notifications",
+    "rewear_whatsapp_notifications",
     "analytics_tracking",
 ] as const;
 

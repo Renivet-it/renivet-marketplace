@@ -4,6 +4,7 @@ import {
     rewearPickupRequestSchema,
 } from "@/lib/validations";
 import { calculateRewearPoints } from "@/lib/rewear/karma";
+import { isSyntheticRewearEmail, normalizeRewearPhone } from "@/lib/rewear/whatsapp";
 import { and, desc, eq, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { db } from "..";
 import {
@@ -72,6 +73,7 @@ class RewearPickupQuery {
                       requestId: karmaEmailOutbox.pickupRequestId,
                       id: karmaEmailOutbox.id,
                       status: karmaEmailOutbox.status,
+                      channel: karmaEmailOutbox.channel,
                   })
                   .from(karmaEmailOutbox)
                   .where(inArray(karmaEmailOutbox.pickupRequestId, requestIds))
@@ -85,6 +87,7 @@ class RewearPickupQuery {
                 ...request,
                 emailOutboxId: outboxByRequest.get(request.id)?.id ?? null,
                 emailStatus: outboxByRequest.get(request.id)?.status ?? null,
+                notificationChannel: outboxByRequest.get(request.id)?.channel ?? null,
             })),
             count: Number(data[0]?.count ?? 0),
         };
@@ -107,7 +110,7 @@ class RewearPickupQuery {
                     .set({ status: input.status, updatedAt: new Date() })
                     .where(eq(rewearPickupRequests.id, input.requestId))
                     .returning();
-                return { request: updated, points: "0", emailOutboxId: null };
+                return { request: updated, points: "0", emailOutboxId: null, notificationChannel: null };
             });
         }
 
@@ -124,33 +127,61 @@ class RewearPickupQuery {
                 throw new Error("Karma Points have already been allocated for this request");
             }
 
+            const email = input.registeredEmail?.toLowerCase() || null;
+            const verifiedPhone = email ? null : normalizeRewearPhone(input.mobileNumber);
+            if (email && isSyntheticRewearEmail(email)) {
+                throw new Error("Enter a registered email or leave it blank to use the verified mobile number.");
+            }
+            if (!email && (!verifiedPhone || verifiedPhone !== normalizeRewearPhone(request.mobileNumber))) {
+                throw new Error("Enter the verified mobile number from the pickup request.");
+            }
+            const phoneDigits = verifiedPhone?.slice(1) ?? "";
+            const localDigits = /^91[6-9]\d{9}$/.test(phoneDigits) ? phoneDigits.slice(2) : phoneDigits;
             const matches = await tx
                 .select({
                     id: users.id,
                     email: users.email,
                     phone: users.phone,
+                    rewearPhoneGeneration: users.rewearPhoneGeneration,
                     firstName: users.firstName,
                     lastName: users.lastName,
                 })
                 .from(users)
-                .where(sql`lower(${users.email}) = ${input.registeredEmail.toLowerCase()}`)
-                .limit(2);
+                .where(email
+                    ? sql`lower(${users.email}) = ${email}`
+                    : and(
+                        eq(users.isPhoneVerified, true),
+                        sql`regexp_replace(${users.phone}, '[^0-9]', '', 'g') IN (${phoneDigits}, ${localDigits})`,
+                    ))
+                .limit(2)
+                .for("update");
             if (matches.length !== 1) {
                 throw new Error(
                     matches.length
-                        ? "More than one customer matches this email; resolve the account before processing"
-                        : "No customer account matches this registered email"
+                        ? "More than one account matches. Resolve the customer identity before processing."
+                        : "No customer matches the registered email or verified mobile number provided."
                 );
             }
             const customer = matches[0];
             if (input.customerId && input.customerId !== customer.id) {
-                throw new Error("Customer ID conflicts with the registered email");
+                throw new Error("Customer ID conflicts with the matched account.");
             }
             if (customer.phone && !phonesMatch(input.mobileNumber, customer.phone)) {
                 throw new Error("Mobile number conflicts with the matched customer account");
             }
+            if (email && isSyntheticRewearEmail(customer.email, customer.id)) {
+                throw new Error("This account has no registered email. Leave the email blank to use its verified mobile number.");
+            }
+            if (!email && (!customer.email.toLowerCase().endsWith("@phone.renivet.com") ||
+                normalizeRewearPhone(customer.phone) !== verifiedPhone)) {
+                throw new Error("For this account, enter its registered email instead.");
+            }
+            const notificationChannel = email ? "email" as const : "whatsapp" as const;
 
             const points = impact.points;
+            if (points === BigInt(0)) {
+                throw new Error("The pickup outcome must earn at least one Karma Point.");
+            }
             if (points > MAX_POINTS) {
                 throw new Error("Calculated points exceed the supported range");
             }
@@ -201,9 +232,13 @@ class RewearPickupQuery {
                 .values({
                     pickupRequestId: request.id,
                     userId: customer.id,
-                    recipientEmail: customer.email,
+                    channel: notificationChannel,
+                    recipientEmail: email ? customer.email : null,
+                    recipientPhone: verifiedPhone,
+                    phoneGeneration: verifiedPhone ? customer.rewearPhoneGeneration : null,
                     payload: {
-                        customerName: input.customerName,
+                        customerName: notificationChannel === "whatsapp" && customer.firstName !== "User"
+                            ? customer.firstName : input.customerName,
                         totalCollectedKg: impact.totalCollectedKg,
                         recycledKg: impact.recycledKg,
                         upcycledKg: impact.upcycledKg,
@@ -223,7 +258,7 @@ class RewearPickupQuery {
                     fullName: input.customerName,
                     status: "completed",
                     customerUserId: customer.id,
-                    registeredEmail: customer.email,
+                    registeredEmail: email ? customer.email : null,
                     collectedWeightKg: impact.totalCollectedKg,
                     recycledWeightKg: impact.recycledKg,
                     upcycledWeightKg: impact.upcycledKg,
@@ -241,8 +276,7 @@ class RewearPickupQuery {
                 request: updated,
                 points: points.toString(),
                 emailOutboxId: outbox.id,
-                customerName: `${customer.firstName} ${customer.lastName}`.trim(),
-                email: customer.email,
+                notificationChannel,
             };
         });
     }
@@ -269,7 +303,7 @@ class RewearPickupQuery {
             .select()
             .from(karmaEmailOutbox)
             .where(eq(karmaEmailOutbox.id, id));
-        if (!outbox || outbox.status !== "sending") return outbox;
+        if (!outbox || outbox.channel !== "email" || outbox.status !== "sending") return outbox;
         const attempts = outbox.attempts + 1;
         const exhausted = input.status !== "sent" && attempts >= 8;
         const backoffMinutes = Math.min(60, 2 ** Math.min(attempts, 6));
@@ -288,11 +322,54 @@ class RewearPickupQuery {
         return updated;
     }
 
+    async finishWhatsAppAttempt(
+        id: string,
+        attempt: number,
+        status: "sent" | "retryable" | "exhausted" | "skipped" | "needs_review",
+        details: { error?: string; providerMessageId?: string } = {},
+    ) {
+        const finalStatus = status === "retryable" && attempt >= 8 ? "exhausted" : status;
+        const now = new Date();
+        const [updated] = await db.update(karmaEmailOutbox)
+            .set({
+                status: finalStatus,
+                lastError: details.error ?? null,
+                providerMessageId: details.providerMessageId ?? null,
+                sentAt: status === "sent" ? now : null,
+                updatedAt: now,
+                nextAttemptAt: new Date(now.getTime() + Math.min(60, 2 ** attempt) * 60_000),
+            })
+            .where(and(
+                eq(karmaEmailOutbox.id, id),
+                eq(karmaEmailOutbox.channel, "whatsapp"),
+                eq(karmaEmailOutbox.status, "sending"),
+                eq(karmaEmailOutbox.attempts, attempt),
+            ))
+            .returning({ status: karmaEmailOutbox.status });
+        return updated;
+    }
+
+    async holdExpiredWhatsAppAttempts() {
+        const cutoff = new Date(Date.now() - 15 * 60_000);
+        return db.update(karmaEmailOutbox)
+            .set({ status: "needs_review", lastError: "The sending attempt ended without a recorded provider outcome.", updatedAt: new Date() })
+            .where(and(
+                eq(karmaEmailOutbox.channel, "whatsapp"),
+                eq(karmaEmailOutbox.status, "sending"),
+                lte(karmaEmailOutbox.updatedAt, cutoff),
+            ))
+            .returning({ id: karmaEmailOutbox.id });
+    }
+
     async claimEmail(id: string) {
         const staleSendingBefore = new Date(Date.now() - 15 * 60_000);
         const [claimed] = await db
             .update(karmaEmailOutbox)
-            .set({ status: "sending", updatedAt: new Date() })
+            .set({
+                status: "sending",
+                updatedAt: new Date(),
+                attempts: sql`CASE WHEN ${karmaEmailOutbox.channel} = 'whatsapp' THEN ${karmaEmailOutbox.attempts} + 1 ELSE ${karmaEmailOutbox.attempts} END`,
+            })
             .where(
                 and(
                     eq(karmaEmailOutbox.id, id),
@@ -305,6 +382,7 @@ class RewearPickupQuery {
                             lte(karmaEmailOutbox.nextAttemptAt, new Date())
                         ),
                         and(
+                            eq(karmaEmailOutbox.channel, "email"),
                             eq(karmaEmailOutbox.status, "sending"),
                             lte(karmaEmailOutbox.updatedAt, staleSendingBefore)
                         )
@@ -318,7 +396,12 @@ class RewearPickupQuery {
     async queueEmailRetry(id: string) {
         const [updated] = await db
             .update(karmaEmailOutbox)
-            .set({ status: "retryable", nextAttemptAt: new Date(), updatedAt: new Date() })
+            .set({
+                status: "retryable",
+                nextAttemptAt: new Date(),
+                updatedAt: new Date(),
+                attempts: sql`CASE WHEN ${karmaEmailOutbox.channel} = 'whatsapp' THEN 0 ELSE ${karmaEmailOutbox.attempts} END`,
+            })
             .where(
                 and(
                     eq(karmaEmailOutbox.id, id),
@@ -345,6 +428,7 @@ class RewearPickupQuery {
                             lte(karmaEmailOutbox.nextAttemptAt, new Date())
                         ),
                         and(
+                            eq(karmaEmailOutbox.channel, "email"),
                             eq(karmaEmailOutbox.status, "sending"),
                             lte(karmaEmailOutbox.updatedAt, staleSendingBefore)
                         ),
@@ -358,7 +442,11 @@ class RewearPickupQuery {
             for (const row of due) {
                 const [item] = await tx
                     .update(karmaEmailOutbox)
-                    .set({ status: "sending", updatedAt: new Date() })
+                    .set({
+                        status: "sending",
+                        updatedAt: new Date(),
+                        attempts: sql`CASE WHEN ${karmaEmailOutbox.channel} = 'whatsapp' THEN ${karmaEmailOutbox.attempts} + 1 ELSE ${karmaEmailOutbox.attempts} END`,
+                    })
                     .where(eq(karmaEmailOutbox.id, row.id))
                     .returning();
                 if (item) claimed.push(item);

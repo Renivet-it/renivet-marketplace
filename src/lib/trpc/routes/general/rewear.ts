@@ -59,14 +59,16 @@ export const rewearRouter = createTRPCRouter({
                     input,
                     ctx.user.id
                 );
-                let emailSent: boolean | null = null;
+                let deliveryStatus = null;
                 if (result.emailOutboxId) {
-                    const delivery = await deliverRewearKarmaEmail(
-                        result.emailOutboxId
-                    );
-                    emailSent = delivery.sent;
+                    try {
+                        const delivery = await deliverRewearKarmaEmail(result.emailOutboxId);
+                        deliveryStatus = delivery.deliveryStatus;
+                    } catch {
+                        console.error("Could not record ReWear notification outcome", { outboxId: result.emailOutboxId });
+                    }
                 }
-                return { ...result, emailSent };
+                return { ...result, deliveryStatus };
             } catch (error) {
                 if (error instanceof TRPCError) throw error;
                 throw new TRPCError({
@@ -89,7 +91,7 @@ export const rewearRouter = createTRPCRouter({
             if (!queued) {
                 throw new TRPCError({
                     code: "NOT_FOUND",
-                    message: "No exhausted ReWear impact email was found",
+                    message: "No retryable ReWear notification was found",
                 });
             }
             return deliverRewearKarmaEmail(input.outboxId);

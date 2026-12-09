@@ -15,6 +15,7 @@ import { writeFinanceAuditEvent } from "@/lib/finance/audit";
 import { auditAndAlert } from "@/lib/monitoring-sla/audit";
 import { posthog } from "@/lib/posthog/server";
 import { resend } from "@/lib/resend";
+import { hasRewearWhatsAppConsent, normalizeRewearPhone } from "@/lib/rewear/whatsapp";
 import { eq } from "drizzle-orm";
 import { createHash, randomUUID } from "crypto";
 
@@ -22,6 +23,7 @@ const CONSENT_TYPES = [
     "data_processing",
     "marketing_emails",
     "whatsapp_notifications",
+    "rewear_whatsapp_notifications",
     "analytics_tracking",
 ] as const;
 
@@ -195,14 +197,18 @@ export async function getCurrentDpdpConsentVersion() {
 }
 
 export async function listUserConsentState(userId: string) {
-    const [version, rows] = await Promise.all([
+    const [version, rows, user, rewearConsent] = await Promise.all([
         getCurrentDpdpConsentVersion(),
         financeComplianceQueries.listConsents([userId]),
+        db.query.users.findFirst({ where: eq(users.id, userId) }),
+        financeComplianceQueries.getLatestConsent(userId, "rewear_whatsapp_notifications"),
     ]);
 
     const latestByType = new Map<ConsentType, (typeof rows)[number]>();
     for (const type of CONSENT_TYPES) {
-        const row = rows.find((item) => item.consentType === type);
+        const row = type === "rewear_whatsapp_notifications"
+            ? rewearConsent
+            : rows.find((item) => item.consentType === type);
         if (row) {
             latestByType.set(type, row);
         }
@@ -212,7 +218,9 @@ export async function listUserConsentState(userId: string) {
         version,
         consents: CONSENT_TYPES.map((type) => {
             const row = latestByType.get(type);
-            const granted = row
+            const granted = type === "rewear_whatsapp_notifications"
+                ? Boolean(user?.isPhoneVerified && hasRewearWhatsAppConsent(row, user.rewearPhoneGeneration))
+                : row
                 ? row.consentGiven && !row.revokedAt
                 : type === "data_processing";
 
@@ -223,7 +231,7 @@ export async function listUserConsentState(userId: string) {
                 consentVersion: row?.consentVersion ?? null,
                 needsReconsent:
                     type === "data_processing" &&
-                    Boolean(row) &&
+                    row !== undefined &&
                     (row.consentVersion !== version || !granted),
                 latestEvent: row ?? null,
             };
@@ -244,19 +252,27 @@ export async function recordConsent(input: {
     const user = await db.query.users.findFirst({
         where: eq(users.id, input.userId),
     });
+    const isRewearWhatsApp = input.consentType === "rewear_whatsapp_notifications";
+    if (isRewearWhatsApp && input.consentGiven &&
+        (!user?.isPhoneVerified || !normalizeRewearPhone(user.phone))) {
+        throw new Error("Verify your mobile number before turning on ReWear WhatsApp updates.");
+    }
 
     const row = await financeComplianceQueries.upsertConsent({
         userId: input.userId,
         consentType: input.consentType,
         consentGiven: input.consentGiven,
         consentGivenAt: new Date(),
-        consentVersion: version,
+        consentVersion: isRewearWhatsApp ? "rewear-whatsapp-v1" : version,
         ipAddress: input.ipAddress ?? null,
         userAgent: input.userAgent ?? null,
         source: input.source ?? "web",
         revokedAt: input.consentGiven ? null : new Date(),
         metadata: {
             required: input.consentType === "data_processing",
+            ...(isRewearWhatsApp && input.consentGiven && user
+                ? { rewearPhoneGeneration: user.rewearPhoneGeneration }
+                : {}),
         },
     });
 
