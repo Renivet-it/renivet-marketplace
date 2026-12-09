@@ -4,6 +4,13 @@ import type { RewearPickupRequest } from "@/lib/validations";
 import { calculateRewearPoints } from "@/lib/rewear/karma";
 import { trpc } from "@/lib/trpc/client";
 import { Button } from "@/components/ui/button-dash";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog-dash";
 import { Input } from "@/components/ui/input-general";
 import { Icons } from "@/components/icons";
 import {
@@ -13,7 +20,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 type ProcessStatus = "in_progress" | "cancelled" | "completed";
@@ -25,6 +32,8 @@ function RewearRequestAction({
 }) {
     const router = useRouter();
     const [open, setOpen] = useState(false);
+    const actionButton = useRef<HTMLButtonElement>(null);
+    const openingDialog = useRef(false);
     const [status, setStatus] = useState<ProcessStatus>(
         request.status === "cancelled" ? "cancelled" : "in_progress"
     );
@@ -115,143 +124,142 @@ function RewearRequestAction({
         <>
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label={`Actions for ${request.fullName}`}>
+                    <Button ref={actionButton} variant="ghost" size="icon" aria-label={`Actions for ${request.fullName}`}>
                         <Icons.MoreHorizontal className="size-4" />
                     </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => setOpen(true)}>
+                <DropdownMenuContent
+                    align="end"
+                    onCloseAutoFocus={(event) => {
+                        if (openingDialog.current) event.preventDefault();
+                    }}
+                >
+                    <DropdownMenuItem onSelect={() => {
+                        openingDialog.current = true;
+                        setOpen(true);
+                    }}>
                         <Icons.Pencil className="size-4" />
                         <span>{request.status === "completed" ? "View outcome" : "Update status / record impact"}</span>
                     </DropdownMenuItem>
                 </DropdownMenuContent>
             </DropdownMenu>
-            {open && (
-                <div
-                    className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4"
-                    role="presentation"
-                    onMouseDown={(event) => {
-                        if (event.target === event.currentTarget) setOpen(false);
+            <Dialog open={open} onOpenChange={setOpen}>
+                <DialogContent
+                    className="max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-2xl overflow-y-auto rounded-xl bg-white sm:p-6"
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        openingDialog.current = false;
+                        actionButton.current?.focus();
                     }}
                 >
-                    <section
-                        aria-labelledby={`rewear-title-${request.id}`}
-                        aria-modal="true"
-                        className="my-auto max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
-                        role="dialog"
-                    >
-                        <header className="mb-5 space-y-1">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                ReWear pickup request
+                    <DialogHeader className="border-b pb-4 pr-6 text-left">
+                        <DialogTitle>
+                            {request.status === "completed" ? "ReWear pickup outcome" : "Update ReWear pickup"}
+                        </DialogTitle>
+                        <DialogDescription className="break-words">
+                            {request.fullName} · {request.mobileNumber} · {request.locality} · {request.garmentCount}
+                        </DialogDescription>
+                    </DialogHeader>
+                    {request.status === "completed" ? (
+                        <div className="space-y-4">
+                            <p className="rounded-lg bg-muted p-3 text-sm">
+                                Completed · {request.awardedPoints} Karma Points (₹{request.awardedPoints})
                             </p>
-                            <h2 id={`rewear-title-${request.id}`} className="text-xl font-semibold">
-                                {request.fullName}
-                            </h2>
-                            <p className="text-sm text-muted-foreground">
-                                {request.mobileNumber} · {request.locality} · {request.garmentCount}
-                            </p>
-                        </header>
-                        {request.status === "completed" ? (
-                            <div className="space-y-4">
-                                <p className="rounded-lg bg-muted p-3 text-sm">
-                                    Completed · {request.awardedPoints} Karma Points (₹{request.awardedPoints})
+                            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                                <div>Total collected: {request.collectedWeightKg} kg</div>
+                                <div>Account: {request.registeredEmail}</div>
+                                <div>Recycled: {request.recycledWeightKg} kg ({request.recycledPercentage}%)</div>
+                                <div>Upcycled: {request.upcycledWeightKg} kg ({request.upcycledPercentage}%)</div>
+                            </dl>
+                            {request.emailStatus && (
+                                <p className="text-sm text-muted-foreground">
+                                    Impact email: {request.emailStatus}
                                 </p>
-                                <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                                    <div>Total collected: {request.collectedWeightKg} kg</div>
-                                    <div>Account: {request.registeredEmail}</div>
-                                    <div>Recycled: {request.recycledWeightKg} kg ({request.recycledPercentage}%)</div>
-                                    <div>Upcycled: {request.upcycledWeightKg} kg ({request.upcycledPercentage}%)</div>
-                                </dl>
-                                {request.emailStatus && (
-                                    <p className="text-sm text-muted-foreground">
-                                        Impact email: {request.emailStatus}
-                                    </p>
-                                )}
-                                {request.emailStatus === "exhausted" && request.emailOutboxId && (
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        disabled={retryEmail.isPending}
-                                        onClick={async () => {
-                                            try {
-                                                const result = await retryEmail.mutateAsync({
-                                                    outboxId: request.emailOutboxId!,
-                                                });
-                                                toast.success(result.sent ? "Impact email sent" : "Impact email remains queued for retry");
-                                                router.refresh();
-                                            } catch (error) {
-                                                toast.error(error instanceof Error ? error.message : "Could not retry email");
-                                            }
-                                        }}
-                                    >
-                                        {retryEmail.isPending ? "Retrying…" : "Retry impact email"}
-                                    </Button>
-                                )}
-                                <Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button>
-                            </div>
-                        ) : (
-                            <form className="space-y-5" onSubmit={submit}>
-                                <label className="grid max-w-sm gap-1.5 text-sm font-medium">
-                                    <span>Request status</span>
-                                    <select
-                                        className="h-10 rounded-md border bg-background px-3 text-sm"
-                                        value={status}
-                                        onChange={(event) => setStatus(event.target.value as ProcessStatus)}
-                                    >
-                                        <option value="in_progress">In Progress</option>
-                                        <option value="completed">Completed</option>
-                                        <option value="cancelled">Cancelled</option>
-                                    </select>
-                                </label>
-                                {status === "completed" && (
-                                    <>
-                                        <div className="grid gap-4 sm:grid-cols-2">
-                                            <label className="grid gap-1.5 text-sm font-medium">
-                                                <span>Customer name</span>
-                                                <Input className={inputClass} value={customerName} onChange={(event) => setCustomerName(event.target.value)} required />
-                                            </label>
-                                            <label className="grid gap-1.5 text-sm font-medium">
-                                                <span>Registered email</span>
-                                                <Input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-                                            </label>
-                                            <label className="grid gap-1.5 text-sm font-medium">
-                                                <span>Mobile number</span>
-                                                <Input className={inputClass} value={mobile} onChange={(event) => setMobile(event.target.value)} required />
-                                            </label>
-                                            <label className="grid gap-1.5 text-sm font-medium">
-                                                <span>Customer ID (optional)</span>
-                                                <Input className={inputClass} value={customerId} onChange={(event) => setCustomerId(event.target.value)} />
-                                            </label>
-                                        </div>
-                                        <div className="grid gap-4 sm:grid-cols-2">
-                                            {numberField("Total clothes collected", totalKg, setTotalKg, "kg")}
-                                            {numberField("Weight recycled", recycledKg, setRecycledKg, "kg")}
-                                            {numberField("Weight upcycled", upcycledKg, setUpcycledKg, "kg")}
-                                            {numberField("Percentage recycled", recycledPercent, setRecycledPercent, "%")}
-                                            {numberField("Percentage upcycled", upcycledPercent, setUpcycledPercent, "%")}
-                                        </div>
-                                        <div className="rounded-lg border bg-muted/40 p-4 text-sm">
-                                            <p className="font-semibold">Karma Points preview</p>
-                                            <p className="mt-1 text-muted-foreground">
-                                                Recycled kg × 15 + upcycled kg × 20, rounded once at the end.
-                                            </p>
-                                            <p className="mt-2 text-lg font-bold">
-                                                {preview ? `${preview.points.toString()} points · ₹${preview.points.toString()}` : "Enter valid weights and percentages"}
-                                            </p>
-                                        </div>
-                                    </>
-                                )}
-                                <footer className="flex flex-wrap justify-end gap-2 border-t pt-4">
-                                    <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-                                    <Button type="submit" disabled={mutation.isPending || (status === "completed" && !preview)}>
-                                        {mutation.isPending ? "Saving…" : "Save request"}
-                                    </Button>
-                                </footer>
-                            </form>
-                        )}
-                    </section>
-                </div>
-            )}
+                            )}
+                            {request.emailStatus === "exhausted" && request.emailOutboxId && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={retryEmail.isPending}
+                                    onClick={async () => {
+                                        try {
+                                            const result = await retryEmail.mutateAsync({
+                                                outboxId: request.emailOutboxId!,
+                                            });
+                                            toast.success(result.sent ? "Impact email sent" : "Impact email remains queued for retry");
+                                            router.refresh();
+                                        } catch (error) {
+                                            toast.error(error instanceof Error ? error.message : "Could not retry email");
+                                        }
+                                    }}
+                                >
+                                    {retryEmail.isPending ? "Retrying…" : "Retry impact email"}
+                                </Button>
+                            )}
+                            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button>
+                        </div>
+                    ) : (
+                        <form className="space-y-5" onSubmit={submit}>
+                            <label className="grid max-w-sm gap-1.5 text-sm font-medium">
+                                <span>Request status</span>
+                                <select
+                                    className="h-10 rounded-md border bg-background px-3 text-sm"
+                                    value={status}
+                                    onChange={(event) => setStatus(event.target.value as ProcessStatus)}
+                                >
+                                    <option value="in_progress">In Progress</option>
+                                    <option value="completed">Completed</option>
+                                    <option value="cancelled">Cancelled</option>
+                                </select>
+                            </label>
+                            {status === "completed" && (
+                                <>
+                                    <div className="grid gap-4 sm:grid-cols-2">
+                                        <label className="grid gap-1.5 text-sm font-medium">
+                                            <span>Customer name</span>
+                                            <Input className={inputClass} value={customerName} onChange={(event) => setCustomerName(event.target.value)} required />
+                                        </label>
+                                        <label className="grid gap-1.5 text-sm font-medium">
+                                            <span>Registered email</span>
+                                            <Input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+                                        </label>
+                                        <label className="grid gap-1.5 text-sm font-medium">
+                                            <span>Mobile number</span>
+                                            <Input className={inputClass} value={mobile} onChange={(event) => setMobile(event.target.value)} required />
+                                        </label>
+                                        <label className="grid gap-1.5 text-sm font-medium">
+                                            <span>Customer ID (optional)</span>
+                                            <Input className={inputClass} value={customerId} onChange={(event) => setCustomerId(event.target.value)} />
+                                        </label>
+                                    </div>
+                                    <div className="grid gap-4 sm:grid-cols-2">
+                                        {numberField("Total clothes collected", totalKg, setTotalKg, "kg")}
+                                        {numberField("Weight recycled", recycledKg, setRecycledKg, "kg")}
+                                        {numberField("Weight upcycled", upcycledKg, setUpcycledKg, "kg")}
+                                        {numberField("Percentage recycled", recycledPercent, setRecycledPercent, "%")}
+                                        {numberField("Percentage upcycled", upcycledPercent, setUpcycledPercent, "%")}
+                                    </div>
+                                    <div className="rounded-lg border bg-muted/40 p-4 text-sm">
+                                        <p className="font-semibold">Karma Points preview</p>
+                                        <p className="mt-1 text-muted-foreground">
+                                            Recycled kg × 15 + upcycled kg × 20, rounded once at the end.
+                                        </p>
+                                        <p className="mt-2 text-lg font-bold">
+                                            {preview ? `${preview.points.toString()} points · ₹${preview.points.toString()}` : "Enter valid weights and percentages"}
+                                        </p>
+                                    </div>
+                                </>
+                            )}
+                            <footer className="flex flex-wrap justify-end gap-2 border-t pt-4">
+                                <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+                                <Button type="submit" disabled={mutation.isPending || (status === "completed" && !preview)}>
+                                    {mutation.isPending ? "Saving…" : "Save request"}
+                                </Button>
+                            </footer>
+                        </form>
+                    )}
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
@@ -360,7 +368,6 @@ export function RewearRequestsTable({
                 <table className="w-full min-w-[1100px] text-sm">
                     <thead className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                         <tr>
-                            <th className="sticky left-0 z-10 bg-muted/40 p-4">Actions</th>
                             <th className="p-4">Submitted</th>
                             <th className="p-4">Name</th>
                             <th className="p-4">Mobile</th>
@@ -370,13 +377,13 @@ export function RewearRequestsTable({
                             <th className="p-4">Status</th>
                             <th className="p-4">Karma</th>
                             <th className="p-4">Notes</th>
+                            <th scope="col" className="sticky right-0 z-10 w-24 border-l bg-muted p-4 text-right">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {data.length ? (
                             data.map((request) => (
                                 <tr key={request.id} className="border-b last:border-0">
-                                    <td className="sticky left-0 z-10 bg-white p-3"><RewearRequestAction request={request} /></td>
                                     <td className="whitespace-nowrap p-4">{request.createdAt.toLocaleDateString()}</td>
                                     <td className="p-4 font-medium">{request.fullName}</td>
                                     <td className="p-4">{request.mobileNumber}</td>
@@ -389,6 +396,9 @@ export function RewearRequestsTable({
                                         {request.emailStatus === "exhausted" && <span className="ml-1 text-xs text-destructive">Email needs retry</span>}
                                     </td>
                                     <td className="max-w-[220px] p-4 text-muted-foreground">{request.categoryNote || "—"}</td>
+                                    <td className="sticky right-0 z-10 border-l bg-white px-4 py-2 text-right">
+                                        <RewearRequestAction request={request} />
+                                    </td>
                                 </tr>
                             ))
                         ) : (
