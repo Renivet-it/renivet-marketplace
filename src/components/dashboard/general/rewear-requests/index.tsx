@@ -360,6 +360,7 @@ export function RewearRequestsTable({
                 <table className="w-full min-w-[1100px] text-sm">
                     <thead className="border-b bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
                         <tr>
+                            <th className="sticky left-0 z-10 bg-muted/40 p-4">Actions</th>
                             <th className="p-4">Submitted</th>
                             <th className="p-4">Name</th>
                             <th className="p-4">Mobile</th>
@@ -369,13 +370,13 @@ export function RewearRequestsTable({
                             <th className="p-4">Status</th>
                             <th className="p-4">Karma</th>
                             <th className="p-4">Notes</th>
-                            <th className="p-4">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {data.length ? (
                             data.map((request) => (
                                 <tr key={request.id} className="border-b last:border-0">
+                                    <td className="sticky left-0 z-10 bg-white p-3"><RewearRequestAction request={request} /></td>
                                     <td className="whitespace-nowrap p-4">{request.createdAt.toLocaleDateString()}</td>
                                     <td className="p-4 font-medium">{request.fullName}</td>
                                     <td className="p-4">{request.mobileNumber}</td>
@@ -388,7 +389,6 @@ export function RewearRequestsTable({
                                         {request.emailStatus === "exhausted" && <span className="ml-1 text-xs text-destructive">Email needs retry</span>}
                                     </td>
                                     <td className="max-w-[220px] p-4 text-muted-foreground">{request.categoryNote || "—"}</td>
-                                    <td className="p-4"><RewearRequestAction request={request} /></td>
                                 </tr>
                             ))
                         ) : (
