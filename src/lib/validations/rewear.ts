@@ -56,8 +56,6 @@ const processRewearOutcomeFields = {
     totalCollectedKg: z.string().trim().regex(/^\d{1,20}(\.\d{1,18})?$/, "Enter up to 20 whole and 18 decimal digits"),
     recycledKg: z.string().trim().regex(/^\d{1,20}(\.\d{1,18})?$/, "Enter up to 20 whole and 18 decimal digits"),
     upcycledKg: z.string().trim().regex(/^\d{1,20}(\.\d{1,18})?$/, "Enter up to 20 whole and 18 decimal digits"),
-    recycledPercentage: z.string().trim().regex(/^\d{1,3}(\.\d{1,18})?$/, "Enter a percentage from 0 to 100 with up to 18 decimals"),
-    upcycledPercentage: z.string().trim().regex(/^\d{1,3}(\.\d{1,18})?$/, "Enter a percentage from 0 to 100 with up to 18 decimals"),
 };
 
 export const processRewearPickupRequestSchema = z.discriminatedUnion("status", [

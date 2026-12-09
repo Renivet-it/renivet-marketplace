@@ -44,25 +44,27 @@ function RewearRequestAction({
     const [totalKg, setTotalKg] = useState(request.collectedWeightKg ?? "");
     const [recycledKg, setRecycledKg] = useState(request.recycledWeightKg ?? "");
     const [upcycledKg, setUpcycledKg] = useState(request.upcycledWeightKg ?? "");
-    const [recycledPercent, setRecycledPercent] = useState(request.recycledPercentage ?? "");
-    const [upcycledPercent, setUpcycledPercent] = useState(request.upcycledPercentage ?? "");
     const mutation = trpc.general.rewear.processPickupRequest.useMutation();
     const retryEmail = trpc.general.rewear.retryImpactEmail.useMutation();
 
-    const preview = useMemo(() => {
-        if (status !== "completed") return null;
+    const { preview, previewError } = useMemo(() => {
+        if (status !== "completed" || [totalKg, recycledKg, upcycledKg].some((value) => !value.trim())) {
+            return { preview: null, previewError: null };
+        }
         try {
-            return calculateRewearPoints({
+            const result = calculateRewearPoints({
                 totalCollectedKg: totalKg,
                 recycledKg,
                 upcycledKg,
-                recycledPercentage: recycledPercent,
-                upcycledPercentage: upcycledPercent,
             });
-        } catch {
-            return null;
+            return { preview: result, previewError: null };
+        } catch (error) {
+            return {
+                preview: null,
+                previewError: error instanceof Error ? error.message : "Check the entered weights.",
+            };
         }
-    }, [status, totalKg, recycledKg, upcycledKg, recycledPercent, upcycledPercent]);
+    }, [status, totalKg, recycledKg, upcycledKg]);
 
     const inputClass = "h-9";
     const numberField = (
@@ -101,8 +103,6 @@ function RewearRequestAction({
                           totalCollectedKg: totalKg,
                           recycledKg,
                           upcycledKg,
-                          recycledPercentage: recycledPercent,
-                          upcycledPercentage: upcycledPercent,
                       }
                     : { requestId: request.id, status }
             );
@@ -236,17 +236,29 @@ function RewearRequestAction({
                                         {numberField("Total clothes collected", totalKg, setTotalKg, "kg")}
                                         {numberField("Weight recycled", recycledKg, setRecycledKg, "kg")}
                                         {numberField("Weight upcycled", upcycledKg, setUpcycledKg, "kg")}
-                                        {numberField("Percentage recycled", recycledPercent, setRecycledPercent, "%")}
-                                        {numberField("Percentage upcycled", upcycledPercent, setUpcycledPercent, "%")}
                                     </div>
-                                    <div className="rounded-lg border bg-muted/40 p-4 text-sm">
+                                    <div className="rounded-lg border bg-muted/40 p-4 text-sm" aria-live="polite">
                                         <p className="font-semibold">Karma Points preview</p>
                                         <p className="mt-1 text-muted-foreground">
                                             Recycled kg × 15 + upcycled kg × 20, rounded once at the end.
                                         </p>
-                                        <p className="mt-2 text-lg font-bold">
-                                            {preview ? `${preview.points.toString()} points · ₹${preview.points.toString()}` : "Enter valid weights and percentages"}
-                                        </p>
+                                        <dl className="mt-3 grid grid-cols-2 gap-3">
+                                            <div>
+                                                <dt className="text-muted-foreground">Recycled</dt>
+                                                <dd className="font-semibold">{preview ? `${preview.recycledPercentage}%` : "—"}</dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-muted-foreground">Upcycled</dt>
+                                                <dd className="font-semibold">{preview ? `${preview.upcycledPercentage}%` : "—"}</dd>
+                                            </div>
+                                        </dl>
+                                        {preview ? (
+                                            <p className="mt-3 text-lg font-bold">{preview.points.toString()} points · ₹{preview.points.toString()}</p>
+                                        ) : (
+                                            <p className={previewError ? "mt-3 text-destructive" : "mt-3 text-muted-foreground"}>
+                                                {previewError ?? "Enter all three weights to calculate the preview."}
+                                            </p>
+                                        )}
                                     </div>
                                 </>
                             )}
