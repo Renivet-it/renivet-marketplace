@@ -17,6 +17,10 @@ export function isSyntheticRewearEmail(email: string, userId?: string) {
         (userId !== undefined && address === `${userId.toLowerCase()}@renivet.com`);
 }
 
+export function getRewearRegisteredEmail(customer: { id: string; email: string }) {
+    return isSyntheticRewearEmail(customer.email, customer.id) ? null : customer.email;
+}
+
 export function hasRewearWhatsAppConsent(
     consent: { consentGiven: boolean; revokedAt: Date | null; metadata: Record<string, unknown> } | null | undefined,
     phoneGeneration: string,

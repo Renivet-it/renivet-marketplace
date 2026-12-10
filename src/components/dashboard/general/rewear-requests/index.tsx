@@ -234,9 +234,9 @@ function RewearRequestAction({
                                             <Input className={inputClass} value={customerName} onChange={(event) => setCustomerName(event.target.value)} required />
                                         </label>
                                         <label className="grid gap-1.5 text-sm font-medium">
-                                            <span>Registered email</span>
+                                            <span>Registered email (optional)</span>
                                             <Input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-describedby={`rewear-email-hint-${request.id}`} />
-                                            <span id={`rewear-email-hint-${request.id}`} className="text-xs font-normal text-muted-foreground">Leave blank for an account registered by mobile only.</span>
+                                            <span id={`rewear-email-hint-${request.id}`} className="text-xs font-normal text-muted-foreground">Leave blank to find the account by its verified mobile number.</span>
                                         </label>
                                         <label className="grid gap-1.5 text-sm font-medium">
                                             <span>Mobile number</span>

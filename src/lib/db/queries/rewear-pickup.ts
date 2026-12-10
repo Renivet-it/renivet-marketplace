@@ -4,7 +4,7 @@ import {
     rewearPickupRequestSchema,
 } from "@/lib/validations";
 import { calculateRewearPoints } from "@/lib/rewear/karma";
-import { isSyntheticRewearEmail, normalizeRewearPhone } from "@/lib/rewear/whatsapp";
+import { getRewearRegisteredEmail, isSyntheticRewearEmail, normalizeRewearPhone } from "@/lib/rewear/whatsapp";
 import { and, desc, eq, ilike, inArray, lte, or, sql } from "drizzle-orm";
 import { db } from "..";
 import {
@@ -169,14 +169,18 @@ class RewearPickupQuery {
             if (customer.phone && !phonesMatch(input.mobileNumber, customer.phone)) {
                 throw new Error("Mobile number conflicts with the matched customer account");
             }
-            if (email && isSyntheticRewearEmail(customer.email, customer.id)) {
+            const registeredEmail = getRewearRegisteredEmail(customer);
+            if (email && !registeredEmail) {
                 throw new Error("This account has no registered email. Leave the email blank to use its verified mobile number.");
             }
-            if (!email && (!customer.email.toLowerCase().endsWith("@phone.renivet.com") ||
-                normalizeRewearPhone(customer.phone) !== verifiedPhone)) {
-                throw new Error("For this account, enter its registered email instead.");
+            if (!email && normalizeRewearPhone(customer.phone) !== verifiedPhone) {
+                throw new Error("The verified account number must match the pickup number.");
             }
-            const notificationChannel = email ? "email" as const : "whatsapp" as const;
+            if (!registeredEmail && !customer.email.toLowerCase().endsWith("@phone.renivet.com")) {
+                throw new Error("No active customer account matches this number.");
+            }
+            const notificationChannel = registeredEmail ? "email" as const : "whatsapp" as const;
+            const recipientPhone = registeredEmail ? null : verifiedPhone;
 
             const points = impact.points;
             if (points === BigInt(0)) {
@@ -233,9 +237,9 @@ class RewearPickupQuery {
                     pickupRequestId: request.id,
                     userId: customer.id,
                     channel: notificationChannel,
-                    recipientEmail: email ? customer.email : null,
-                    recipientPhone: verifiedPhone,
-                    phoneGeneration: verifiedPhone ? customer.rewearPhoneGeneration : null,
+                    recipientEmail: registeredEmail,
+                    recipientPhone,
+                    phoneGeneration: recipientPhone ? customer.rewearPhoneGeneration : null,
                     payload: {
                         customerName: notificationChannel === "whatsapp" && customer.firstName !== "User"
                             ? customer.firstName : input.customerName,
@@ -258,7 +262,7 @@ class RewearPickupQuery {
                     fullName: input.customerName,
                     status: "completed",
                     customerUserId: customer.id,
-                    registeredEmail: email ? customer.email : null,
+                    registeredEmail,
                     collectedWeightKg: impact.totalCollectedKg,
                     recycledWeightKg: impact.recycledKg,
                     upcycledWeightKg: impact.upcycledKg,

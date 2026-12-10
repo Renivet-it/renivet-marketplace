@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { processRewearPickupRequestSchema } from "@/lib/validations/rewear";
 import {
+    getRewearRegisteredEmail,
     hasRewearWhatsAppConsent,
     isSyntheticRewearEmail,
     normalizeRewearPhone,
@@ -8,6 +9,11 @@ import {
 } from "./whatsapp";
 
 describe("ReWear WhatsApp", () => {
+    test("finds the registered email independently of how the account was matched", () => {
+        expect(getRewearRegisteredEmail({ id: "user_123", email: "customer@example.com" })).toBe("customer@example.com");
+        expect(getRewearRegisteredEmail({ id: "user_123", email: "919876543210@phone.renivet.com" })).toBeNull();
+        expect(getRewearRegisteredEmail({ id: "user_123", email: "user_123@renivet.com" })).toBeNull();
+    });
     test("normalizes Indian phone formats without matching arbitrary suffixes", () => {
         expect(normalizeRewearPhone("98765 43210")).toBe("+919876543210");
         expect(normalizeRewearPhone("+91 (98765) 43210")).toBe("+919876543210");
