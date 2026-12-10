@@ -147,6 +147,44 @@ async function migrateAccountData(sourceUserId: string, targetUserId: string) {
             );
         }
 
+        // Preserve both Karma balance and audit history on the surviving account.
+        // The wallet's NUMERIC bound rejects an overflow and rolls back the whole merge.
+        await tx.execute(sql`
+            INSERT INTO karma_wallets (user_id, balance, created_at, updated_at)
+            SELECT ${targetUserId}, balance, created_at, NOW()
+            FROM karma_wallets
+            WHERE user_id = ${sourceUserId}
+            ON CONFLICT (user_id) DO UPDATE SET
+                balance = karma_wallets.balance + EXCLUDED.balance,
+                updated_at = NOW()
+        `);
+        await tx.execute(sql`
+            UPDATE karma_ledger
+            SET user_id = ${targetUserId}, updated_at = NOW()
+            WHERE user_id = ${sourceUserId}
+        `);
+        await tx.execute(sql`
+            UPDATE karma_redemptions
+            SET user_id = ${targetUserId}, updated_at = NOW()
+            WHERE user_id = ${sourceUserId}
+        `);
+        await tx.execute(sql`
+            UPDATE karma_email_outbox
+            SET user_id = ${targetUserId},
+                recipient_email = CASE
+                    WHEN status = 'sent' OR channel = 'whatsapp' THEN recipient_email
+                    ELSE (SELECT email FROM users WHERE id = ${targetUserId})
+                END,
+                updated_at = NOW()
+            WHERE user_id = ${sourceUserId}
+        `);
+        await tx.execute(sql`
+            UPDATE rewear_pickup_requests
+            SET customer_user_id = ${targetUserId}, updated_at = NOW()
+            WHERE customer_user_id = ${sourceUserId}
+        `);
+        await tx.execute(sql`DELETE FROM karma_wallets WHERE user_id = ${sourceUserId}`);
+
         await tx.execute(sql`
             WITH source_phone AS (
                 SELECT source.phone, source.is_phone_verified

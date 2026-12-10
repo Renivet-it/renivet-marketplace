@@ -158,6 +158,7 @@ export function assembleOrderDetailsByBrand<T extends OrderAssemblyItem>({
     taxForItem,
     customizationForItem,
     rewardRedemptionId,
+    karmaCheckoutId,
     hasPaidItems = true,
     zeroRewardItemPrice = true,
 }: {
@@ -175,6 +176,7 @@ export function assembleOrderDetailsByBrand<T extends OrderAssemblyItem>({
     taxForItem: (id: string) => number;
     customizationForItem: (item: T) => string | null;
     rewardRedemptionId?: string;
+    karmaCheckoutId?: string;
     hasPaidItems?: boolean;
     zeroRewardItemPrice?: boolean;
 }) {
@@ -238,6 +240,7 @@ export function assembleOrderDetailsByBrand<T extends OrderAssemblyItem>({
                     item.swapRewardRedemptionId ?? undefined,
             })),
             razorpayOrderId: paymentOrderId,
+            ...(karmaCheckoutId ? { karmaCheckoutId } : {}),
             ...(paymentId ? { razorpayPaymentId: paymentId } : {}),
             ...(isRewardPayment
                 ? {

@@ -1530,6 +1530,7 @@ export const financeComplianceRouter = createTRPCRouter({
                     "data_processing",
                     "marketing_emails",
                     "whatsapp_notifications",
+                    "rewear_whatsapp_notifications",
                     "analytics_tracking",
                 ]),
                 consentGiven: z.boolean().default(true),
@@ -1538,6 +1539,7 @@ export const financeComplianceRouter = createTRPCRouter({
             })
         )
         .mutation(async ({ ctx, input }) => {
+            if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
             const ipAddress =
                 ctx.req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
                 null;
@@ -1555,6 +1557,7 @@ export const financeComplianceRouter = createTRPCRouter({
         }),
 
     getConsentCenterState: protectedProcedure.query(async ({ ctx }) => {
+        if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
         return listUserConsentState(ctx.user.id);
     }),
 

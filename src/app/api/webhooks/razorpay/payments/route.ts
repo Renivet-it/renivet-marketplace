@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { NextRequest } from "next/server";
 import { env } from "@/../env";
 import { BRAND_EVENTS } from "@/config/brand";
-import { orderQueries, refundQueries } from "@/lib/db/queries";
+import { karmaQueries, orderQueries, refundQueries } from "@/lib/db/queries";
 import {
     applyAtomicPaymentBatch,
     PaymentReconciliationError,
@@ -48,12 +48,21 @@ export async function POST(req: NextRequest) {
             legacyPaymentIdMatches: legacyPaymentMatches.map((row) => row.id),
         });
 
+        const groupOrders = (await Promise.all(resolved.orderIds.map((id) => orderQueries.getOrderById(id))))
+            .filter((order): order is NonNullable<typeof order> => !!order);
+        const redemption = await karmaQueries.getReservedByProviderOrder(paymentEntity.order_id);
+        const groupTotalPaise = groupOrders.reduce((sum, order) => sum + Math.round(Number(order.totalAmount) * 100), 0);
+        const groupEligiblePaise = groupOrders.reduce((sum, order) => sum + Math.max(0, Math.round((Number(order.totalAmount) - Number(order.taxAmount) - Number(order.deliveryAmount)) * 100)), 0);
+        if (redemption && groupEligiblePaise !== redemption.eligibleMerchandisePaise) {
+            throw new PaymentReconciliationError("AMOUNT_MISMATCH", "Karma eligibility basis does not match the server-calculated checkout merchandise.");
+        }
+        const expectedCheckoutPaise = groupTotalPaise - (redemption?.discountPaise ?? 0);
+        if (expectedCheckoutPaise < 0) {
+            throw new PaymentReconciliationError("AMOUNT_MISMATCH", "Karma discount exceeds the server-calculated checkout total.");
+        }
+
         const prepared = [];
-        for (const orderId of resolved.orderIds) {
-            const existingOrder = await orderQueries.getOrderById(orderId);
-            if (!existingOrder) {
-                throw new AppError("Order not found", "NOT_FOUND");
-            }
+        for (const existingOrder of groupOrders) {
 
             const expectedProviderOrderId =
                 existingOrder.providerOrderId ?? paymentEntity.order_id;
@@ -63,13 +72,13 @@ export async function POST(req: NextRequest) {
                 providerPaymentId: paymentEntity.id,
                 expectedPaymentId: existingOrder.paymentId,
                 providerAmountPaise: paymentEntity.amount,
-                expectedAmountPaise: Math.round(existingOrder.totalAmount * 100),
+                expectedAmountPaise: expectedCheckoutPaise,
                 providerCurrency: paymentEntity.currency,
                 expectedCurrency: "INR",
             });
             const amount = toAuthoritativeTransactionAmount({
                 providerAmountPaise: reconciledPayment.amountPaise,
-                orderTotalRupees: existingOrder.totalAmount,
+                orderTotalRupees: expectedCheckoutPaise / 100,
                 currency: reconciledPayment.currency,
             });
 
@@ -131,6 +140,10 @@ export async function POST(req: NextRequest) {
             ...entry,
             transition: transitions[index],
         }));
+
+        if (payload.event === "payment.captured") {
+            await karmaQueries.capture(paymentEntity.order_id, paymentEntity.id);
+        }
 
         for (const { existingOrder, transition, amount } of outcomes) {
             if (transition.duplicate) continue;

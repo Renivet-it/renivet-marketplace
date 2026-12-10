@@ -435,9 +435,7 @@ export const generalSidebarConfig: GeneralSidebarConfig[] = [
             {
                 title: "Pickup Request",
                 url: "/dashboard/general/rewear-requests",
-                permissions:
-                    BitFieldSitePermission.MANAGE_FEEDBACK |
-                    BitFieldSitePermission.VIEW_FEEDBACK,
+                permissions: BitFieldSitePermission.MANAGE_REWEAR,
             },
         ],
     },

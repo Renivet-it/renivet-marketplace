@@ -5,6 +5,7 @@ import { hsnMaster, orders } from "@/lib/db/schema";
 import { createInvoiceDownloadToken } from "@/lib/invoice-download";
 import { validateHighValueB2cInvoice } from "@/lib/invoice-validation";
 import { ensureOrderInvoiceNumber } from "@/lib/order-invoice";
+import { getKarmaInvoicePayment } from "@/lib/rewear/karma-invoice-payment";
 import { renderToStream } from "@react-pdf/renderer";
 import { eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
@@ -20,19 +21,6 @@ export async function POST(req: Request) {
         );
         if (denied) return denied;
 
-        const complianceError = validateHighValueB2cInvoice({
-            totalAmountPaise: Number(order.totalAmount ?? order.amount ?? 0),
-            customerGstin: order.customerGstin,
-            customerName: order.customerName,
-            address: order.address,
-            state: order.state,
-        });
-        if (complianceError) {
-            return NextResponse.json(
-                { message: complianceError },
-                { status: 422 }
-            );
-        }
         const storedOrder = await db.query.orders.findFirst({
             where: eq(orders.id, order.id),
             with: {
@@ -61,9 +49,32 @@ export async function POST(req: Request) {
             },
         });
         const invoiceBrand = storedOrder?.items[0]?.product?.brand;
-        if (!invoiceBrand) {
+        if (!storedOrder || !invoiceBrand) {
             return NextResponse.json(
                 { message: "Cannot issue an invoice without a supplier brand" },
+                { status: 422 }
+            );
+        }
+        const karmaPayment = await getKarmaInvoicePayment(storedOrder);
+        order.karmaPayment = karmaPayment;
+        if (karmaPayment) {
+            order.amount = storedOrder.totalAmount;
+            order.deliveryAmount = storedOrder.deliveryAmount;
+            order.paymentId = storedOrder.paymentId;
+            order.paymentMethod = storedOrder.paymentMethod;
+            delete order.paymentSummary;
+            delete order.taxSummary;
+        }
+        const complianceError = validateHighValueB2cInvoice({
+            totalAmountPaise: karmaPayment?.invoiceTotalPaise ?? Number(order.totalAmount ?? order.amount ?? 0),
+            customerGstin: order.customerGstin,
+            customerName: order.customerName,
+            address: order.address,
+            state: order.state,
+        });
+        if (complianceError) {
+            return NextResponse.json(
+                { message: complianceError },
                 { status: 422 }
             );
         }

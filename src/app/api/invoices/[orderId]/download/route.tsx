@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { hsnMaster, orders } from "@/lib/db/schema";
 import { verifyInvoiceDownloadToken } from "@/lib/invoice-download";
 import { validateHighValueB2cInvoice } from "@/lib/invoice-validation";
+import { getKarmaInvoicePayment } from "@/lib/rewear/karma-invoice-payment";
 import { renderToStream } from "@react-pdf/renderer";
 import { eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
@@ -110,6 +111,7 @@ export async function GET(
             margin: 1,
             width: 180,
         });
+        const karmaPayment = await getKarmaInvoicePayment(storedOrder);
         const invoiceOrder = {
             id: storedOrder.id,
             receiptId: storedOrder.receiptId,
@@ -126,6 +128,7 @@ export async function GET(
             orderDate: storedOrder.createdAt,
             customerGstin: storedOrder.customerGstin,
             amount: storedOrder.totalAmount,
+            karmaPayment,
             deliveryAmount: storedOrder.deliveryAmount,
             discountAmount: storedOrder.discountAmount,
             couponCode: storedOrder.couponCode,

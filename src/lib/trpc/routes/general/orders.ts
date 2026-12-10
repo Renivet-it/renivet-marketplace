@@ -282,6 +282,7 @@ export const ordersRouter = createTRPCRouter({
                 intentId: z.string().optional(),
                 isSwapRewardOrder: z.boolean().optional(),
                 swapRewardRedemptionId: z.string().uuid().optional(),
+                karmaCheckoutId: z.string().min(1).max(128).optional(),
             })
         )
         .use(({ ctx, input, next }) => {
@@ -311,6 +312,15 @@ export const ordersRouter = createTRPCRouter({
         })
         .mutation(async ({ input, ctx }) => {
             const { queries, user, db, schemas } = ctx;
+            if (!user) throw new TRPCError({ code: "UNAUTHORIZED" });
+            const { karmaCheckoutId: _karmaCheckoutId, ...orderInput } = input;
+            if (input.karmaCheckoutId) {
+                await queries.karma.assertCheckoutBinding(
+                    input.karmaCheckoutId,
+                    user.id,
+                    input.razorpayOrderId ?? ""
+                );
+            }
             console.log("🟢 Received intentId:", input.intentId);
             console.log("🟢 Received request :", input);
             const rewardItems = input.items.filter(
@@ -606,7 +616,7 @@ export const ordersRouter = createTRPCRouter({
 
                     // NEW: Create order for this single item
                     const newOrder = await queries.orders.createOrder({
-                        ...input,
+                        ...orderInput,
                         id: orderId,
                         receiptId,
                         providerOrderId: input.razorpayOrderId ?? null,
@@ -1451,6 +1461,14 @@ export const ordersRouter = createTRPCRouter({
                             totalItems: input.totalItems,
                             paymentMethod: input.paymentMethod ?? "unknown",
                         }
+                    );
+                }
+
+                if (input.karmaCheckoutId) {
+                    await queries.karma.attachCheckoutOrders(
+                        input.karmaCheckoutId,
+                        user.id,
+                        createdOrders.map((order: { id: string }) => order.id)
                     );
                 }
 

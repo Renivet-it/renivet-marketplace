@@ -9,6 +9,22 @@ export const rewearPickupRequestSchema = z.object({
     contactMethod: z.enum(["WhatsApp", "Phone call", "SMS"]),
     categoryNote: z.string().nullable(),
     consent: z.literal(true),
+    status: z.enum(["pending", "in_progress", "completed", "cancelled"]),
+    customerUserId: z.string().nullable(),
+    registeredEmail: z.string().nullable(),
+    collectedWeightKg: z.string().nullable(),
+    recycledWeightKg: z.string().nullable(),
+    upcycledWeightKg: z.string().nullable(),
+    recycledPercentage: z.string().nullable(),
+    upcycledPercentage: z.string().nullable(),
+    awardedPoints: z.string().nullable(),
+    processedBy: z.string().nullable(),
+    emailOutboxId: z.string().uuid().nullable().optional(),
+    emailStatus: z.enum(["pending", "sending", "sent", "retryable", "exhausted", "skipped", "needs_review"]).nullable().optional(),
+    notificationChannel: z.enum(["email", "whatsapp"]).nullable().optional(),
+    processedAt: z.union([z.string(), z.date()]).nullable().transform((value) =>
+        value === null ? null : new Date(value)
+    ),
     createdAt: z.union([z.string(), z.date()]).transform((value) => new Date(value)),
     updatedAt: z.union([z.string(), z.date()]).transform((value) => new Date(value)),
 });
@@ -31,4 +47,24 @@ export const createRewearPickupRequestSchema = z.object({
 export type RewearPickupRequest = z.infer<typeof rewearPickupRequestSchema>;
 export type CreateRewearPickupRequest = z.infer<
     typeof createRewearPickupRequestSchema
+>;
+
+const processRewearOutcomeFields = {
+    customerName: z.string().trim().min(1).max(200),
+    registeredEmail: z.string().trim().email().or(z.literal("")).optional(),
+    mobileNumber: z.string().trim().min(10).max(32),
+    customerId: z.string().trim().max(128).optional(),
+    totalCollectedKg: z.string().trim().regex(/^\d{1,20}(\.\d{1,18})?$/, "Enter up to 20 whole and 18 decimal digits"),
+    recycledKg: z.string().trim().regex(/^\d{1,20}(\.\d{1,18})?$/, "Enter up to 20 whole and 18 decimal digits"),
+    upcycledKg: z.string().trim().regex(/^\d{1,20}(\.\d{1,18})?$/, "Enter up to 20 whole and 18 decimal digits"),
+};
+
+export const processRewearPickupRequestSchema = z.discriminatedUnion("status", [
+    z.object({ requestId: z.string().uuid(), status: z.literal("completed"), ...processRewearOutcomeFields }),
+    z.object({ requestId: z.string().uuid(), status: z.literal("in_progress") }),
+    z.object({ requestId: z.string().uuid(), status: z.literal("cancelled") }),
+]);
+
+export type ProcessRewearPickupRequest = z.infer<
+    typeof processRewearPickupRequestSchema
 >;

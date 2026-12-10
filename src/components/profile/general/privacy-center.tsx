@@ -27,6 +27,11 @@ const OPTIONAL_CONSENTS = [
         description: "Order and offer messages sent through WhatsApp.",
     },
     {
+        consentType: "rewear_whatsapp_notifications" as const,
+        label: "ReWear WhatsApp updates",
+        description: "Receive a pickup confirmation and Karma Points summary on WhatsApp at your verified mobile number.",
+    },
+    {
         consentType: "analytics_tracking" as const,
         label: "Anonymized analytics",
         description: "Usage analytics used only to improve the platform.",
@@ -58,7 +63,7 @@ export function PrivacyCenter() {
         onSuccess: (_data, variables) => {
             setSavingConsentType(null);
             toast.success(
-                `${variables.consentType === "data_processing" ? "Data processing consent" : variables.consentType === "marketing_emails" ? "Marketing emails" : variables.consentType === "whatsapp_notifications" ? "WhatsApp updates" : "Anonymized analytics"} ${variables.consentGiven ? "activated" : "deactivated"}.`
+                `${OPTIONAL_CONSENTS.find((item) => item.consentType === variables.consentType)?.label ?? "Data processing consent"} ${variables.consentGiven ? "activated" : "deactivated"}.`
             );
             void utils.general.financeCompliance.getConsentCenterState.invalidate();
         },
@@ -87,6 +92,7 @@ export function PrivacyCenter() {
             | "data_processing"
             | "marketing_emails"
             | "whatsapp_notifications"
+            | "rewear_whatsapp_notifications"
             | "analytics_tracking",
         consentGiven: boolean
     ) => {

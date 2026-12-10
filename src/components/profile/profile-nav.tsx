@@ -203,6 +203,12 @@ export function ProfileNav({ className, ...props }: GenericProps) {
             count: orders?.length,
         },
         {
+            icon: "Recycle",
+            name: "karma",
+            href: "/profile/karma",
+            label: "Karma Points",
+        },
+        {
             icon: "Briefcase",
             name: "corporate",
             href: "/profile/corporate",
