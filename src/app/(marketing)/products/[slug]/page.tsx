@@ -221,15 +221,24 @@ async function ProductFetch({ params, searchParams }: PageProps) {
         notFound();
     }
 
-    await analytics.track({
-        namespace: BRAND_EVENTS.PRODUCT.VIEWED,
-        brandId: existingProduct.brand.id,
-        event: {
-            userId: userId ?? "Unknown",
-            productId: existingProduct.id,
-            productName: existingProduct.title,
-            url: getAbsoluteURL(`/products/${slug}`),
-        },
+    const productViewEvent = {
+        userId: userId ?? "Unknown",
+        productId: existingProduct.id,
+        productName: existingProduct.title,
+        url: getAbsoluteURL(`/products/${slug}`),
+    };
+    after(async () => {
+        try {
+            await analytics.track({
+                namespace: BRAND_EVENTS.PRODUCT.VIEWED,
+                brandId: existingProduct.brand.id,
+                event: productViewEvent,
+            });
+        } catch (error) {
+            console.warn("Could not record product view in Redis", {
+                type: error instanceof Error ? error.name : typeof error,
+            });
+        }
     });
 
     productQueries
