@@ -242,10 +242,9 @@ export function OrderPage({
     const payableTotalPaise = priceList.total;
     const karmaWalletQuery = trpc.general.rewear.myKarmaWallet.useQuery();
     const karmaBalance = Number(karmaWalletQuery.data?.balance ?? 0);
-    const checkoutPayablePaise = Math.max(
-        0,
-        payableTotalPaise - (useKarmaPoints ? karmaBalance * 100 : 0)
-    );
+    const karmaDiscountPaise = selectedPaymentMethod === "online" && useKarmaPoints
+        ? karmaBalance * 100 : 0;
+    const checkoutPayablePaise = Math.max(0, payableTotalPaise - karmaDiscountPaise);
 
     const totalQuantity = allAvailableItems.reduce(
         (acc, item) => acc + item.quantity,
@@ -773,6 +772,12 @@ export function OrderPage({
                                     </span>
                                 </li>
                             ) : null}
+                            {karmaDiscountPaise > 0 && (
+                                <li className="flex justify-between text-sm font-medium text-emerald-700">
+                                    <span>Karma Points discount</span>
+                                    <span>-{formatPriceTag(+convertPaiseToRupees(karmaDiscountPaise))}</span>
+                                </li>
+                            )}
                         </ul>
                         <Separator className="my-2" />
                         <div className="flex items-center justify-between pt-1">

@@ -92,3 +92,6 @@ The independent review remains a record of the design as reviewed. The two DESIG
 # Independent Critic follow-up: phone-only WhatsApp
 
 Fresh-context reviewer `rewear_whatsapp_critic` performed a read-only review of the ReWear follow-up, covering requirements, edge cases, privacy and authorization, state consistency, integrations, compatibility, observability, and dependencies. The review identified gaps in consent scope, phone verification changes, provider logging, and retries after uncertain outcomes. The revised SPEC binds a separate ReWear opt-in to the phone verification generation, removes message payload logging, and holds uncertain sends without retry. The work item records these rules and provider metadata confirmed the template is approved as Utility. Existing percentages are already derived from weight per the user's separate approval, now reflected in DEC-292-010.
+# Independent Critic follow-up for invoice disclosure
+
+The fresh-context Critic `karma_invoice_critic` reviewed checkout and invoice disclosure. The revised contract resolves the review's authorization and evidence concerns with server-owned order totals, wallet debit and applied capture proof, exact allocation, and the existing signed-link and logistics access checks. The Critic cleared this disclosure scope. Existing settlement defects remain separate review findings.

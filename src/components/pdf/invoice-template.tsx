@@ -8,6 +8,7 @@ import {
     View,
 } from "@react-pdf/renderer";
 import React from "react";
+import type { KarmaInvoicePayment } from "@/lib/rewear/karma-invoice";
 
 Font.register({
     family: "NotoSans",
@@ -499,6 +500,7 @@ export type InvoiceOrder = {
     amount: number;
     deliveryAmount?: number;
     discountAmount?: number;
+    karmaPayment?: KarmaInvoicePayment;
     couponCode?: string | null;
     customerGstin?: string | null;
     copyType?: "original" | "duplicate" | "triplicate";
@@ -698,11 +700,17 @@ export function InvoiceTemplate({ order }: { order: InvoiceOrder }) {
     const shippingCgst = intra ? Math.round(shippingGst / 2) : 0;
     const shippingSgst = intra ? shippingGst - shippingCgst : 0;
     const invoiceTotal =
-        order.taxSummary?.totalAmountPaise ??
+        order.karmaPayment?.invoiceTotalPaise ?? order.taxSummary?.totalAmountPaise ??
         lines.reduce((sum, item) => sum + item.total, 0) +
             netShipping +
             shippingGst;
     const totalGst = Math.max(0, invoiceTotal - taxable);
+    const karmaPaymentRows = order.karmaPayment
+        ? [
+            ["Karma Points redeemed", `-${money(order.karmaPayment.discountPaise)}`],
+            ["Amount paid online", money(order.karmaPayment.paidOnlinePaise)],
+        ]
+        : [];
     const lineColumns = usesSingleGst
         ? [
               ["#", styles.corporateNo],
@@ -775,6 +783,7 @@ export function InvoiceTemplate({ order }: { order: InvoiceOrder }) {
                     ]
                   : []),
               ["Invoice total", money(invoiceTotal)],
+              ...karmaPaymentRows,
               ...(order.paymentSummary
                   ? [
                         [
@@ -847,6 +856,7 @@ export function InvoiceTemplate({ order }: { order: InvoiceOrder }) {
                     ]
                   : []),
               ["Invoice total", money(invoiceTotal)],
+              ...karmaPaymentRows,
               ...(order.paymentSummary
                   ? [
                         [

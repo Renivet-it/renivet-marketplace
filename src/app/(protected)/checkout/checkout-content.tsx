@@ -451,7 +451,8 @@ export default function CheckoutContent({ userId }: { userId: string }) {
     const payableTotalPaise = priceList.total;
     const karmaWalletQuery = trpc.general.rewear.myKarmaWallet.useQuery();
     const karmaBalance = Number(karmaWalletQuery.data?.balance ?? 0);
-    const karmaDiscountPaise = useKarmaPoints ? karmaBalance * 100 : 0;
+    const karmaDiscountPaise = selectedPaymentMethod === "online" && !isSwapReward && useKarmaPoints
+        ? karmaBalance * 100 : 0;
     const checkoutPayablePaise = Math.max(0, payableTotalPaise - karmaDiscountPaise);
 
     const cartValue = useMemo(
@@ -1504,6 +1505,12 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                         </div>
                     ) : null}
 
+                    {karmaDiscountPaise > 0 && (
+                        <div className="flex justify-between text-sm font-medium text-emerald-700">
+                            <span>Karma Points discount</span>
+                            <span>-{formatPriceTag(+convertPaiseToRupees(karmaDiscountPaise))}</span>
+                        </div>
+                    )}
                     <Separator className="my-3" />
 
                     <div className="flex justify-between text-base font-bold text-gray-900">
