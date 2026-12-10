@@ -66,7 +66,7 @@ function RewearRequestAction({
         }
     }, [status, totalKg, recycledKg, upcycledKg]);
 
-    const inputClass = "h-9";
+    const inputClass = "rounded-md";
     const numberField = (
         label: string,
         value: string,
@@ -75,16 +75,18 @@ function RewearRequestAction({
     ) => (
         <label className="grid gap-1.5 text-sm font-medium">
             <span>{label}</span>
-            <div className="flex items-center gap-2">
+            <span className="relative block">
                 <Input
-                    className={inputClass}
+                    className={`${inputClass} pr-10`}
                     inputMode="decimal"
                     value={value}
                     onChange={(event) => setValue(event.target.value)}
                     required
                 />
-                <span className="w-8 text-xs text-muted-foreground">{suffix}</span>
-            </div>
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">
+                    {suffix}
+                </span>
+            </span>
         </label>
     );
 
@@ -210,29 +212,31 @@ function RewearRequestAction({
                         </div>
                     ) : (
                         <form className="space-y-5" onSubmit={submit}>
-                            <label className="grid max-w-sm gap-1.5 text-sm font-medium">
-                                <span>Request status</span>
-                                <select
-                                    className="h-10 rounded-md border bg-background px-3 text-sm"
-                                    value={status}
-                                    onChange={(event) => setStatus(event.target.value as ProcessStatus)}
-                                >
-                                    <option value="in_progress">In Progress</option>
-                                    <option value="completed">Completed</option>
-                                    <option value="cancelled">Cancelled</option>
-                                </select>
-                            </label>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <label className="grid gap-1.5 text-sm font-medium">
+                                    <span>Request status</span>
+                                    <select
+                                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                                        value={status}
+                                        onChange={(event) => setStatus(event.target.value as ProcessStatus)}
+                                    >
+                                        <option value="in_progress">In Progress</option>
+                                        <option value="completed">Completed</option>
+                                        <option value="cancelled">Cancelled</option>
+                                    </select>
+                                </label>
+                            </div>
                             {status === "completed" && (
                                 <>
-                                    <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid items-start gap-4 sm:grid-cols-2">
                                         <label className="grid gap-1.5 text-sm font-medium">
                                             <span>Customer name</span>
                                             <Input className={inputClass} value={customerName} onChange={(event) => setCustomerName(event.target.value)} required />
                                         </label>
                                         <label className="grid gap-1.5 text-sm font-medium">
                                             <span>Registered email</span>
-                                            <Input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} />
-                                            <span className="text-xs text-muted-foreground">Leave blank for an account registered by mobile only.</span>
+                                            <Input className={inputClass} type="email" value={email} onChange={(event) => setEmail(event.target.value)} aria-describedby={`rewear-email-hint-${request.id}`} />
+                                            <span id={`rewear-email-hint-${request.id}`} className="text-xs font-normal text-muted-foreground">Leave blank for an account registered by mobile only.</span>
                                         </label>
                                         <label className="grid gap-1.5 text-sm font-medium">
                                             <span>Mobile number</span>
@@ -243,7 +247,7 @@ function RewearRequestAction({
                                             <Input className={inputClass} value={customerId} onChange={(event) => setCustomerId(event.target.value)} />
                                         </label>
                                     </div>
-                                    <div className="grid gap-4 sm:grid-cols-2">
+                                    <div className="grid items-start gap-4 sm:grid-cols-3">
                                         {numberField("Total clothes collected", totalKg, setTotalKg, "kg")}
                                         {numberField("Weight recycled", recycledKg, setRecycledKg, "kg")}
                                         {numberField("Weight upcycled", upcycledKg, setUpcycledKg, "kg")}
