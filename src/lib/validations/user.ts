@@ -3,6 +3,11 @@ import { addressSchema } from "./address";
 import { brandSchema } from "./brand";
 import { roleSchema } from "./role";
 
+const storedLastNameSchema = z.string({
+    required_error: "Last name is required",
+    invalid_type_error: "Last name must be a string",
+});
+
 export const userSchema = z.object({
     id: z
         .string({
@@ -16,12 +21,7 @@ export const userSchema = z.object({
             invalid_type_error: "First name must be a string",
         })
         .min(1, "First name is required"),
-    lastName: z
-        .string({
-            required_error: "Last name is required",
-            invalid_type_error: "Last name must be a string",
-        })
-        .min(1, "Last name is required"),
+    lastName: storedLastNameSchema.min(1, "Last name is required"),
     email: z.preprocess(
         (value) => (value === null ? "" : value),
         z.string({
@@ -72,6 +72,8 @@ export const safeUserSchema = userSchema.omit({
 });
 
 export const userWithAddressesRolesAndBrandSchema = userSchema.extend({
+    // Clerk account sync stores an empty string when no surname is provided.
+    lastName: storedLastNameSchema,
     roles: z.array(
         roleSchema.omit({
             createdAt: true,
