@@ -98,7 +98,11 @@ import {
     buildPriorityProductOrderCase,
     shouldApplySearchRelevanceOrdering,
 } from "./product-ordering";
-import { getCatalogSearchPredicate, getCatalogTextSearchPredicate } from "./product-search-predicate";
+import {
+    getCatalogSearchPredicate,
+    getCatalogSpacingSearchPredicate,
+    getCatalogTextSearchPredicate,
+} from "./product-search-predicate";
 import { productTypeQueries } from "./product-type";
 import { subCategoryQueries } from "./sub-category";
 
@@ -1669,10 +1673,23 @@ class ProductQuery {
                 textCount: sql<number>`count(*) FILTER (WHERE ${textMatch ?? sql`false`})`,
             }).from(products).where(whereClause);
             searchSimilarOnly = isRagSearchActive && Number(searchCountRows[0]?.textCount ?? 0) === 0;
+            const catalogFilters = filters.filter((filter) => filter !== searchQuery);
+            const spacingMatch = searchSimilarOnly
+                ? getCatalogSpacingSearchPredicate(search)
+                : undefined;
+            if (spacingMatch) {
+                const spacingWhere = and(...catalogFilters, spacingMatch);
+                const spacingCounts = await db.select({ count: count() })
+                    .from(products).where(spacingWhere);
+                if (Number(spacingCounts[0]?.count ?? 0) > 0) {
+                    whereClause = spacingWhere;
+                    searchCountRows = spacingCounts;
+                    searchSimilarOnly = false;
+                }
+            }
             if (Number(searchCountRows[0]?.count ?? 0) === 0) {
-                // Keep the shopper's filters and public catalog restrictions.
-                // Only relax the unmatched search term, and label these results.
-                whereClause = and(...filters.filter((filter) => filter !== searchQuery));
+                // Keep the shopper's filters when showing generic results.
+                whereClause = and(...catalogFilters);
                 searchFallback = true;
                 searchSimilarOnly = false;
                 searchCountRows = undefined;
