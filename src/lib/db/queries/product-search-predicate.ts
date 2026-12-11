@@ -77,6 +77,17 @@ export function getCatalogTextSearchPredicate(processedSearch: string) {
     );
 }
 
+export function getCatalogSpacingSearchPredicate(search: string) {
+    if (!/^[\p{L}\p{N}\s-]+$/u.test(search)) return undefined;
+
+    const characters = Array.from(search.toLowerCase().replace(/[\s-]+/g, ""));
+    if (characters.length < 4 || characters.length > 64) return undefined;
+
+    // Allow separators inside the phrase while retaining both word boundaries.
+    const pattern = `\\m${characters.join("[[:space:]-]*")}\\M`;
+    return sql`${products.title} ~* ${pattern}`;
+}
+
 export const getCatalogSearchPredicate = ({
     processedSearch,
     ragProductIds,

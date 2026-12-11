@@ -4,6 +4,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { products } from "../schema";
 import {
     getCatalogSearchPredicate,
+    getCatalogSpacingSearchPredicate,
     getCatalogTextSearchPredicate,
 } from "./product-search-predicate";
 
@@ -113,5 +114,26 @@ describe("getCatalogSearchPredicate", () => {
         expect(query.params).not.toContain("%red%");
         expect(query.sql).toContain("product_options");
         expect(query.sql).not.toContain('"products"."description"');
+    });
+});
+
+describe("getCatalogSpacingSearchPredicate", () => {
+    test("builds the same title-only match for joined, spaced, and hyphenated queries", () => {
+        const dialect = new PgDialect();
+        for (const input of ["Guasha", " GUA   SHA ", "Gua-Sha"]) {
+            const predicate = getCatalogSpacingSearchPredicate(input);
+            expect(predicate).toBeDefined();
+            const query = dialect.sqlToQuery(predicate!);
+            expect(query.sql).toBe('"products"."title" ~* $1');
+            expect(query.params).toEqual([
+                "\\mg[[:space:]-]*u[[:space:]-]*a[[:space:]-]*s[[:space:]-]*h[[:space:]-]*a\\M",
+            ]);
+        }
+    });
+
+    test("skips short, oversized, and punctuated queries", () => {
+        for (const input of ["g-u", "---", "100%_cotton", "(gua sha)", "a".repeat(65)]) {
+            expect(getCatalogSpacingSearchPredicate(input)).toBeUndefined();
+        }
     });
 });
