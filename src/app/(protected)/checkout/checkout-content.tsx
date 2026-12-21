@@ -19,10 +19,7 @@ import {
     assembleOrderDetailsByBrand,
     AUTO_COUPON_CODE,
     createCustomizationPersistence,
-    createRequestGuard,
     filterAvailableCheckoutItems,
-    getAutoCouponAction,
-    shouldAttemptAutoCoupon,
     toCheckoutPriceItems,
 } from "@/lib/checkout/shared";
 import { fbEvent } from "@/lib/fbpixel";
@@ -32,6 +29,8 @@ import {
     initializeRazorpayPayment,
 } from "@/lib/razorpay/payment";
 import { getCustomerPaymentCancellationPath } from "@/lib/razorpay/payment-cancellation";
+import { AppliedCoupons } from "@/components/checkout/applied-coupons";
+import { useCheckoutCoupons } from "@/lib/checkout/use-checkout-coupons";
 import { useCartStore } from "@/lib/store/cart-store";
 import { trpc } from "@/lib/trpc/client";
 import {
@@ -111,9 +110,6 @@ export default function CheckoutContent({ userId }: { userId: string }) {
     const customizationPersistence = useRef<ReturnType<
         typeof createCustomizationPersistence
     > | null>(null);
-    const autoCouponGuard = useRef(createRequestGuard());
-    const autoCouponActive = useRef(false);
-    const failedAutoCouponTotal = useRef<number | null>(null);
 
     const swapRewardStatusQuery =
         trpc.general.swapRewards.getSwapRewardStatus.useQuery(undefined, {
@@ -144,7 +140,7 @@ export default function CheckoutContent({ userId }: { userId: string }) {
         });
     };
 
-    const { selectedShippingAddress, appliedCoupon, setAppliedCoupon } =
+    const { selectedShippingAddress, appliedCoupons, skipAutoCoupon } =
         useCartStore();
 
     const {
@@ -384,19 +380,10 @@ export default function CheckoutContent({ userId }: { userId: string }) {
 
         return calculateTotalPriceWithCoupon(
             items.map((item) => item.price * item.quantity),
-            appliedCoupon
-                ? {
-                      discountType: appliedCoupon.discountType,
-                      discountValue: appliedCoupon.discountValue,
-                      maxDiscountAmount: appliedCoupon.maxDiscountAmount,
-                      categoryId: appliedCoupon.categoryId,
-                      subCategoryId: appliedCoupon.subCategoryId,
-                      productTypeId: appliedCoupon.productTypeId,
-                  }
-                : null,
+            appliedCoupons,
             items
         );
-    }, [availableItems, appliedCoupon, isSwapReward, rewardCheckoutQuery.data]);
+    }, [availableItems, appliedCoupons, isSwapReward, rewardCheckoutQuery.data]);
 
     const checkoutTaxLines = useMemo(
         () =>
@@ -451,7 +438,7 @@ export default function CheckoutContent({ userId }: { userId: string }) {
     const payableTotalPaise = priceList.total;
     const karmaWalletQuery = trpc.general.rewear.myKarmaWallet.useQuery();
     const karmaBalance = Number(karmaWalletQuery.data?.balance ?? 0);
-    const karmaDiscountPaise = selectedPaymentMethod === "online" && !isSwapReward && useKarmaPoints
+    const karmaDiscountPaise = selectedPaymentMethod === "online" && !isSwapReward && useKarmaPoints && !appliedCoupons.length
         ? karmaBalance * 100 : 0;
     const checkoutPayablePaise = Math.max(0, payableTotalPaise - karmaDiscountPaise);
 
@@ -554,7 +541,7 @@ export default function CheckoutContent({ userId }: { userId: string }) {
             items: availableItems as any[],
             userId: user.id,
             addressId: selectedShippingAddress.id,
-            couponCode: appliedCoupon?.code,
+            couponCodes: appliedCoupons.map(({ code }) => code),
             deliveryAmount: priceList.delivery,
             couponDiscount: priceList.couponDiscount ?? 0,
             productDiscount: priceList.productDiscount ?? 0,
@@ -610,63 +597,6 @@ export default function CheckoutContent({ userId }: { userId: string }) {
         onError: (err, _, ctx) => handleClientError(err, ctx?.toastId),
     });
 
-    const { mutate: validateCoupon, isPending: isValidatingCoupon } =
-        trpc.general.coupons.validateCoupon.useMutation({
-            onMutate: () => ({
-                toastId: toast.loading("Validating coupon..."),
-            }),
-            onSuccess: (data, _, { toastId }) => {
-                toast.success("Coupon applied successfully", { id: toastId });
-                setAppliedCoupon(data);
-                setCouponCode("");
-            },
-            onError: (err, _, ctx) => handleClientError(err, ctx?.toastId),
-        });
-
-    const { mutateAsync: validateCouponSilently } =
-        trpc.general.coupons.validateCoupon.useMutation();
-
-    useEffect(() => {
-        const action = getAutoCouponAction(
-            cartValue,
-            appliedCoupon?.code?.toUpperCase()
-        );
-        if (action.type === "clear") {
-            setAppliedCoupon(null);
-            return;
-        }
-        if (
-            action.type !== "apply" ||
-            autoCouponActive.current ||
-            !shouldAttemptAutoCoupon(
-                cartValue,
-                failedAutoCouponTotal.current
-            )
-        )
-            return;
-
-        const requestId = autoCouponGuard.current.next();
-        autoCouponActive.current = true;
-
-        validateCouponSilently({
-            code: action.code,
-            totalAmount: cartValue,
-        })
-            .then((data) => {
-                if (!autoCouponGuard.current.isCurrent(requestId)) return;
-                setAppliedCoupon(data);
-                setCouponCode("");
-            })
-            .catch(() => {
-                failedAutoCouponTotal.current = cartValue;
-                // Keep checkout smooth even if auto coupon is not available/valid.
-            })
-            .finally(() => {
-                autoCouponActive.current = false;
-            });
-        return () => autoCouponGuard.current.invalidate();
-    }, [appliedCoupon, cartValue, setAppliedCoupon, validateCouponSilently]);
-
     const { mutate: initPayment, isPending: isPaymentInitializing } =
         useMutation({
             onMutate: () => ({
@@ -695,7 +625,7 @@ export default function CheckoutContent({ userId }: { userId: string }) {
 
                 let karmaReservation: { checkoutId: string; discountPaise: number } | null = null;
                 let serverPayablePaise = payableTotalPaise;
-                if (useKarmaPoints) {
+                if (useKarmaPoints && !appliedCoupons.length) {
                     const checkoutId = crypto.randomUUID();
                     const reservation = await reserveKarmaCheckout({
                         checkoutId,
@@ -706,7 +636,6 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                             isSwapRewardItem: Boolean(item.isSwapRewardItem),
                             rewardValue: item.rewardValue ?? undefined,
                         })),
-                        couponCode: appliedCoupon?.code,
                     });
                     karmaReservation = { checkoutId, discountPaise: reservation.discountPaise };
                     serverPayablePaise = reservation.checkoutPayablePaise;
@@ -799,6 +728,15 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                 return handleClientError(err, ctx?.toastId);
             },
         });
+
+    const { applyCoupon, removeAppliedCoupon, isValidating: isValidatingCoupon } =
+        useCheckoutCoupons(
+            cartValue,
+            () => setCouponCode(""),
+            !useKarmaPoints && hasPaidItems && !isProcessing && !isPaymentInitializing
+        );
+    const couponControlsDisabled =
+        useKarmaPoints || isValidatingCoupon || isProcessing || isPaymentInitializing;
 
     const handleCodOrder = async () => {
         if ((!userCart && !isSwapReward) || !selectedShippingAddress)
@@ -1164,36 +1102,20 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                                 className="flex w-full items-center justify-between p-4"
                             >
                                 <div className="text-left">
-                                    {appliedCoupon ? (
-                                        <>
-                                            <h3 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                                                {appliedCoupon.code} applied
-                                                <span className="rounded bg-green-100 px-1.5 py-0.5 text-[10px] uppercase text-green-700">
-                                                    {appliedCoupon.discountType}
-                                                </span>
-                                            </h3>
-                                            <p className="mt-0.5 text-xs text-gray-500">
-                                                Extra savings with coupon
-                                            </p>
-                                            {appliedCoupon.code.toUpperCase() ===
-                                                AUTO_COUPON_CODE && (
-                                                <p className="mt-1 text-xs text-green-700">
-                                                    {
-                                                        "TRYNEW20 was automatically applied"
-                                                    }{" "}
-                                                    to eligible carts.
-                                                </p>
-                                            )}
-                                        </>
-                                    ) : (
-                                        <>
-                                            <h3 className="text-sm font-semibold text-gray-900">
-                                                Apply a Coupon
-                                            </h3>
-                                            <p className="mt-0.5 text-xs text-gray-500">
-                                                View available coupons
-                                            </p>
-                                        </>
+                                    <h3 className="text-sm font-semibold text-gray-900">
+                                        {appliedCoupons.length
+                                            ? appliedCoupons.map(({ code }) => code).join(", ")
+                                            : "Apply a Coupon"}
+                                    </h3>
+                                    {appliedCoupons.some(({ code }) => code === AUTO_COUPON_CODE) && (
+                                        <p className="mt-1 text-xs text-green-700">
+                                            TRYNEW20 was automatically applied to this cart.
+                                        </p>
+                                    )}
+                                    {useKarmaPoints && (
+                                        <p className="mt-0.5 text-xs text-gray-500">
+                                            Turn off Karma Points to apply a coupon.
+                                        </p>
                                     )}
                                 </div>
                                 <ChevronRight
@@ -1207,27 +1129,11 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                             {/* Inline expandable coupon list */}
                             {isCouponExpanded && (
                                 <div className="border-t border-gray-100 p-4 pt-3">
-                                    {/* Applied coupon remove button */}
-                                    {appliedCoupon && (
-                                        <div className="mb-3 flex items-center justify-between rounded-lg border border-green-200 bg-green-50/60 px-3 py-2">
-                                            <span className="text-xs font-semibold text-green-700">
-                                                {appliedCoupon.code} — saving{" "}
-                                                {formatPriceTag(
-                                                    +convertPaiseToRupees(
-                                                        priceList.discount
-                                                    )
-                                                )}
-                                            </span>
-                                            <button
-                                                onClick={() =>
-                                                    setAppliedCoupon(null)
-                                                }
-                                                className="text-xs font-semibold uppercase text-red-500 hover:underline"
-                                            >
-                                                Remove
-                                            </button>
-                                        </div>
-                                    )}
+                                    <AppliedCoupons
+                                        coupons={appliedCoupons}
+                                        onRemove={removeAppliedCoupon}
+                                        disabled={couponControlsDisabled}
+                                    />
 
                                     {/* Manual Input */}
                                     <div className="mb-3 flex items-center gap-2 rounded-xl border border-dashed border-gray-300 bg-gray-50/50 p-2.5">
@@ -1238,21 +1144,17 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                                                     e.target.value.toUpperCase()
                                                 )
                                             }
-                                            disabled={isValidatingCoupon}
+                                            disabled={couponControlsDisabled}
                                             placeholder="Enter coupon code"
                                             className="h-9 border-gray-200 bg-white text-sm"
                                         />
                                         <Button
                                             size="sm"
                                             onClick={() =>
-                                                validateCoupon({
-                                                    code: couponCode,
-                                                    totalAmount:
-                                                        priceList.total,
-                                                })
+                                                applyCoupon(couponCode)
                                             }
                                             disabled={
-                                                isValidatingCoupon ||
+                                                couponControlsDisabled ||
                                                 !couponCode.trim()
                                             }
                                             className="h-9 shrink-0 bg-blue-600 px-4 hover:bg-blue-700"
@@ -1282,8 +1184,7 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                                         ) : (
                                             filteredCoupons.map((coupon) => {
                                                 const isApplied =
-                                                    appliedCoupon?.code ===
-                                                    coupon.code;
+                                                    appliedCoupons.some(({ code }) => code === coupon.code);
                                                 const isExpiringSoon =
                                                     coupon.expiresAt &&
                                                     new Date(
@@ -1386,10 +1287,9 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                                                                 {isApplied ? (
                                                                     <button
                                                                         onClick={() =>
-                                                                            setAppliedCoupon(
-                                                                                null
-                                                                            )
+                                                                            removeAppliedCoupon(coupon.code)
                                                                         }
+                                                                        disabled={couponControlsDisabled}
                                                                         className="text-xs font-semibold uppercase tracking-wide text-red-500 hover:underline"
                                                                     >
                                                                         Remove
@@ -1397,16 +1297,10 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                                                                 ) : (
                                                                     <button
                                                                         onClick={() =>
-                                                                            validateCoupon(
-                                                                                {
-                                                                                    code: coupon.code,
-                                                                                    totalAmount:
-                                                                                        priceList.total,
-                                                                                }
-                                                                            )
+                                                                            applyCoupon(coupon.code)
                                                                         }
                                                                         disabled={
-                                                                            isValidatingCoupon
+                                                                            couponControlsDisabled
                                                                         }
                                                                         className="text-xs font-semibold uppercase tracking-wide text-blue-600 hover:underline disabled:opacity-50"
                                                                     >
@@ -1427,10 +1321,33 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                 )}
 
                 {selectedPaymentMethod === "online" && !isSwapReward && karmaBalance > 0 && (
-                    <button type="button" disabled={!checkoutTaxQuery.data} onClick={() => setUseKarmaPoints((value) => !value)} className="mb-3 flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left disabled:opacity-50">
-                        <span><span className="block text-sm font-semibold text-emerald-900">Use Karma Points</span><span className="text-xs text-emerald-700">Balance: {karmaBalance} points (₹{karmaBalance}) · {useKarmaPoints ? "Applied" : "Use full balance"}</span></span>
-                        <input type="checkbox" checked={useKarmaPoints} readOnly aria-label="Use all Karma Points" />
-                    </button>
+                    <label className="mb-3 flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left has-[:disabled]:opacity-50">
+                        <span>
+                            <span className="block text-sm font-semibold text-emerald-900">
+                                Use Karma Points
+                            </span>
+                            <span className="block text-xs text-emerald-700">
+                                {karmaBalance} points ({formatPriceTag(karmaBalance)}) ? {appliedCoupons.length > 0
+                                    ? "Remove coupons to use points"
+                                    : useKarmaPoints ? "Applied" : "Use full balance"}
+                            </span>
+                        </span>
+                        <input
+                            type="checkbox"
+                            checked={useKarmaPoints}
+                            disabled={
+                                !checkoutTaxQuery.data ||
+                                appliedCoupons.length > 0 ||
+                                isProcessing ||
+                                isValidatingCoupon ||
+                                isPaymentInitializing
+                            }
+                            onChange={(event) => {
+                                skipAutoCoupon(cartValue);
+                                setUseKarmaPoints(event.target.checked);
+                            }}
+                        />
+                    </label>
                 )}
                 {/* Price Details */}
                 <div className="mb-2 mt-6 flex items-center gap-2">
@@ -1474,7 +1391,7 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                             </span>
                         </div>
                     )}
-                    {appliedCoupon &&
+                    {appliedCoupons.length > 0 &&
                         !isSwapReward &&
                         priceList.couponDiscount !== undefined &&
                         priceList.couponDiscount > 0 && (
@@ -1550,9 +1467,10 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() =>
-                                        setSelectedPaymentMethod("cod")
-                                    }
+                                    onClick={() => {
+                                        setUseKarmaPoints(false);
+                                        setSelectedPaymentMethod("cod");
+                                    }}
                                     className={cn(
                                         "flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors",
                                         selectedPaymentMethod === "cod"
@@ -1588,6 +1506,7 @@ export default function CheckoutContent({ userId }: { userId: string }) {
                         disabled={
                             isProcessing ||
                             isPaymentInitializing ||
+                            isValidatingCoupon ||
                             isOrderCreating ||
                             isCreatingOrderIntent ||
                             isRemoving ||

@@ -4,6 +4,10 @@ import { BRAND_EVENTS } from "@/config/brand";
 import { DEFAULT_MESSAGES } from "@/config/const";
 import { BitFieldSitePermission } from "@/config/permissions";
 import { capturePurchaseCompleted } from "@/lib/analytics/purchase-events";
+import {
+    getCouponCombinationError,
+    KARMA_COUPON_CONFLICT,
+} from "@/lib/checkout/shared";
 import { canPlaceCustomerOrder } from "@/lib/customer-order-access";
 import { db } from "@/lib/db";
 import { productQueries, refundQueries } from "@/lib/db/queries";
@@ -276,7 +280,8 @@ export const ordersRouter = createTRPCRouter({
                                 .optional(),
                         })
                 ),
-                coupon: z.string().optional(),
+                coupon: z.string().trim().optional(),
+                couponCodes: z.array(z.string().trim().min(1)).optional(),
                 razorpayOrderId: z.string().optional(),
                 razorpayPaymentId: z.string().optional(),
                 intentId: z.string().optional(),
@@ -313,10 +318,30 @@ export const ordersRouter = createTRPCRouter({
         .mutation(async ({ input, ctx }) => {
             const { queries, user, db, schemas } = ctx;
             if (!user) throw new TRPCError({ code: "UNAUTHORIZED" });
-            const { karmaCheckoutId: _karmaCheckoutId, ...orderInput } = input;
-            if (input.karmaCheckoutId) {
+            const {
+                coupon,
+                couponCodes: stackedCoupons,
+                karmaCheckoutId,
+                ...orderInput
+            } = input;
+            const couponCodes = [...(coupon ? [coupon] : []), ...(stackedCoupons ?? [])];
+            const couponError = getCouponCombinationError(couponCodes, Boolean(karmaCheckoutId));
+            if (couponError) {
+                throw new TRPCError({ code: "BAD_REQUEST", message: couponError });
+            }
+            const hasCouponDiscount = couponCodes.length > 0 || input.couponDiscountAmount > 0;
+            if (
+                hasCouponDiscount &&
+                (karmaCheckoutId ||
+                    (input.razorpayOrderId &&
+                        await queries.karma.getReservedByProviderOrder(input.razorpayOrderId)))
+            ) {
+                throw new TRPCError({ code: "BAD_REQUEST", message: KARMA_COUPON_CONFLICT });
+            }
+            const couponLabel = couponCodes.join(", ") || null;
+            if (karmaCheckoutId) {
                 await queries.karma.assertCheckoutBinding(
-                    input.karmaCheckoutId,
+                    karmaCheckoutId,
                     user.id,
                     input.razorpayOrderId ?? ""
                 );
@@ -383,7 +408,7 @@ export const ordersRouter = createTRPCRouter({
                     });
                 }
 
-                if (input.coupon) {
+                if (couponCodes.length) {
                     throw new TRPCError({
                         code: "BAD_REQUEST",
                         message: "Coupons are not allowed on reward checkout",
@@ -420,7 +445,7 @@ export const ordersRouter = createTRPCRouter({
             console.log("🟢 Received intentId:", input.intentId);
             console.log("🟢 Input meta:", {
                 itemsCount: input.items?.length,
-                coupon: input.coupon ?? null,
+                coupon: couponLabel,
                 paymentMethod: input.paymentMethod ?? null,
                 razorpayOrderId: input.razorpayOrderId,
                 razorpayPaymentId: input.razorpayPaymentId,
@@ -624,7 +649,7 @@ export const ordersRouter = createTRPCRouter({
                         taxAmount: lineTaxAmount,
                         totalAmount: lineTotalAmount,
                         discountAmount: isRewardOrder ? lineDiscountAmount : 0,
-                        couponCode: input.coupon ?? null,
+                        couponCode: couponLabel,
                         couponDiscountAmount: isRewardOrder
                             ? 0
                             : lineDiscountAmount,
@@ -1464,9 +1489,9 @@ export const ordersRouter = createTRPCRouter({
                     );
                 }
 
-                if (input.karmaCheckoutId) {
+                if (karmaCheckoutId) {
                     await queries.karma.attachCheckoutOrders(
-                        input.karmaCheckoutId,
+                        karmaCheckoutId,
                         user.id,
                         createdOrders.map((order: { id: string }) => order.id)
                     );
@@ -1478,17 +1503,11 @@ export const ordersRouter = createTRPCRouter({
                     console.log("Cart cleared for user:", user.id);
                 }
 
-                // NEW: Handle coupon usage (apply to all orders if provided)
-                if (input.coupon && !input.isSwapRewardOrder) {
-                    const existingCoupon = await queries.coupons.getCoupon({
-                        code: input.coupon,
-                        isActive: true,
-                    });
-                    if (existingCoupon)
-                        await queries.coupons.updateCouponUses(
-                            existingCoupon.code,
-                            existingCoupon.uses + input.items.length // Increment by number of orders
-                        );
+                if (couponCodes.length && !input.isSwapRewardOrder) {
+                    await queries.coupons.incrementCouponUses(
+                        couponCodes,
+                        input.items.length
+                    );
                 }
 
                 // NEW: Return all created orders

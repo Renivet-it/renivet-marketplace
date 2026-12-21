@@ -14,7 +14,7 @@ interface CartDataFetcherProps {
 }
 
 export default function CartDataFetcher({ userId, user }: CartDataFetcherProps) {
-    const { appliedCoupon } = useCartStore();
+    const { appliedCoupons } = useCartStore();
 
     const { data: userCart, isLoading: isCartLoading, error } = trpc.general.users.cart.getCartForUser.useQuery(
         { userId },
@@ -72,16 +72,7 @@ export default function CartDataFetcher({ userId, user }: CartDataFetcherProps) 
 
         const priceList = calculateTotalPriceWithCoupon(
             items.map((item) => item.price * item.quantity),
-            appliedCoupon
-                ? {
-                      discountType: appliedCoupon.discountType,
-                      discountValue: appliedCoupon.discountValue,
-                      maxDiscountAmount: appliedCoupon.maxDiscountAmount,
-                      categoryId: appliedCoupon.categoryId,
-                      subCategoryId: appliedCoupon.subCategoryId,
-                      productTypeId: appliedCoupon.productTypeId,
-                  }
-                : null,
+            appliedCoupons,
             items
         );
 
@@ -132,7 +123,7 @@ export default function CartDataFetcher({ userId, user }: CartDataFetcherProps) 
             totalAmount: priceList.total,
             address: null, // Use selectedShippingAddress in OrderPage
         };
-    }, [cartItems, activeRewardCartItem, userId, appliedCoupon]);
+    }, [cartItems, activeRewardCartItem, userId, appliedCoupons]);
 
     const isLoading = isCartLoading || isRewardLoading;
 

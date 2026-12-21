@@ -523,16 +523,18 @@ export function calculateTotalPrice(prices: number[]) {
     };
 }
 
+type PricingCoupon = {
+    discountType: "percentage" | "fixed";
+    discountValue: number;
+    maxDiscountAmount: number | null;
+    categoryId: string | null;
+    subCategoryId: string | null;
+    productTypeId: string | null;
+};
+
 export function calculateTotalPriceWithCoupon(
     prices: number[],
-    coupon?: {
-        discountType: "percentage" | "fixed";
-        discountValue: number;
-        maxDiscountAmount: number | null;
-        categoryId: string | null;
-        subCategoryId: string | null;
-        productTypeId: string | null;
-    } | null,
+    coupon?: PricingCoupon | PricingCoupon[] | null,
     items?: {
         categoryId: string;
         subCategoryId: string;
@@ -561,32 +563,45 @@ export function calculateTotalPriceWithCoupon(
     }
 
     if (coupon && items) {
-        const eligibleItems = items.filter(
-            (item) =>
-                (!coupon.categoryId || item.categoryId === coupon.categoryId) &&
-                (!coupon.subCategoryId ||
-                    item.subCategoryId === coupon.subCategoryId) &&
-                (!coupon.productTypeId ||
-                    item.productTypeId === coupon.productTypeId)
-        );
+        const coupons = Array.isArray(coupon) ? coupon : [coupon];
+        const lines = items.map((item) => ({
+            ...item,
+            remaining: item.price * item.quantity,
+        }));
+        for (const offer of coupons) {
+            const eligibleLines = lines.filter(
+                (line) =>
+                    (!offer.categoryId || line.categoryId === offer.categoryId) &&
+                    (!offer.subCategoryId || line.subCategoryId === offer.subCategoryId) &&
+                    (!offer.productTypeId || line.productTypeId === offer.productTypeId)
+            );
+            const eligibleTotal = eligibleLines.reduce(
+                (sum, line) => sum + line.remaining,
+                0
+            );
+            if (eligibleTotal <= 0) continue;
 
-        const eligibleTotal = eligibleItems.reduce(
-            (acc, item) => acc + item.price * item.quantity,
-            0
-        );
-
-        if (coupon.discountType === "percentage")
-            discount = (eligibleTotal * coupon.discountValue) / 100;
-        else discount = Math.min(coupon.discountValue, eligibleTotal);
-
-        if (coupon.maxDiscountAmount && coupon.maxDiscountAmount > 0) {
-            discount = Math.min(discount, coupon.maxDiscountAmount);
+            const value = offer.discountType === "percentage"
+                ? (eligibleTotal * offer.discountValue) / 100
+                : offer.discountValue;
+            const applied = Math.min(
+                value,
+                eligibleTotal,
+                offer.maxDiscountAmount || Infinity
+            );
+            discount += applied;
+            for (const line of eligibleLines) {
+                line.remaining *= 1 - applied / eligibleTotal;
+            }
         }
     }
 
     const roundedOriginalTotal = Math.round(originalTotal / 100) * 100;
     const roundedProductDiscount = Math.round(productDiscount / 100) * 100;
-    const roundedDiscount = Math.round(discount / 100) * 100;
+    const roundedDiscount = Math.min(
+        Math.round(discount / 100) * 100,
+        Math.max(0, roundedOriginalTotal - roundedProductDiscount)
+    );
 
     let roundedTotal =
         roundedOriginalTotal - roundedProductDiscount - roundedDiscount;

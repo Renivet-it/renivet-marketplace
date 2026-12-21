@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { calculateTotalPriceWithCoupon } from "@/lib/utils";
 import {
     assembleOrderDetailsByBrand,
     AUTO_COUPON_CODE,
@@ -7,11 +8,53 @@ import {
     createRequestGuard,
     filterAvailableCheckoutItems,
     getAutoCouponAction,
+    getCouponCombinationError,
     shouldAttemptAutoCoupon,
     groupCheckoutItemsByBrand,
     isCheckoutItemAvailable,
+    KARMA_COUPON_CONFLICT,
     toCheckoutPriceItems,
 } from "./shared";
+
+test("allows regular coupon stacking and keeps REWEAR exclusive in either order", () => {
+    expect(getCouponCombinationError(["SAVE10", "WELCOME"])).toBeUndefined();
+    expect(getCouponCombinationError(["reWEAR"])).toBeUndefined();
+    for (const codes of [["save", "  rewear "], ["REWEAR", "save"]]) {
+        expect(getCouponCombinationError(codes)).toContain("REWEAR");
+    }
+    expect(getCouponCombinationError(["Save", "SAVE"])).toContain("already applied");
+});
+
+test("allows Karma Points on their own and blocks them with any coupon", () => {
+    expect(getCouponCombinationError([], true)).toBeUndefined();
+    for (const codes of [["WELCOME"], ["REWEAR"], ["WELCOME", "SAVE10"]]) {
+        expect(getCouponCombinationError(codes, true)).toBe(KARMA_COUPON_CONFLICT);
+    }
+});
+
+test("stacks discounts on eligible merchandise remaining after the previous coupon", () => {
+    const items = ["apparel", "home"].map((categoryId) => ({
+        categoryId,
+        subCategoryId: "subcategory",
+        productTypeId: "type",
+        price: 10_000,
+        quantity: 1,
+    }));
+    const apparelCoupon = {
+        discountType: "percentage" as const,
+        discountValue: 50,
+        maxDiscountAmount: null,
+        categoryId: "apparel",
+        subCategoryId: null,
+        productTypeId: null,
+    };
+    const cartCoupon = { ...apparelCoupon, discountValue: 10, categoryId: null };
+    const prices = items.map(({ price }) => price);
+
+    expect(calculateTotalPriceWithCoupon(prices, [apparelCoupon, cartCoupon], items).couponDiscount).toBe(6_500);
+    const fixedCoupon = { ...apparelCoupon, discountType: "fixed" as const, discountValue: 20_000 };
+    expect(calculateTotalPriceWithCoupon(prices, [apparelCoupon, fixedCoupon], items).couponDiscount).toBe(10_000);
+});
 
 const product = {
     isPublished: true,

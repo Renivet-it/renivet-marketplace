@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { CouponWithCategory } from "@/lib/validations";
+import { getCouponCombinationError, normalizeCouponCode } from "@/lib/checkout/shared";
+import type { CouponWithCategory } from "@/lib/validations";
 
 interface ShippingAddress {
     id: string;
@@ -17,14 +18,33 @@ interface ShippingAddress {
 
 interface CartStore {
     selectedShippingAddress: ShippingAddress | null;
-    appliedCoupon: CouponWithCategory | null;
+    appliedCoupons: CouponWithCategory[];
+    autoCouponSkippedTotal: number | null;
     setSelectedShippingAddress: (address: ShippingAddress) => void;
-    setAppliedCoupon: (coupon: CouponWithCategory | null) => void;
+    addCoupon: (coupon: CouponWithCategory) => string | undefined;
+    removeCoupon: (code: string) => void;
+    skipAutoCoupon: (subtotal: number) => void;
 }
 
-export const useCartStore = create<CartStore>((set) => ({
+export const useCartStore = create<CartStore>((set, get) => ({
     selectedShippingAddress: null,
-    setAppliedCoupon: (coupon) => set({ appliedCoupon: coupon }),
-    appliedCoupon: null,
+    appliedCoupons: [],
+    autoCouponSkippedTotal: null,
+    addCoupon: (coupon) => {
+        const { appliedCoupons } = get();
+        const error = getCouponCombinationError([
+            ...appliedCoupons.map(({ code }) => code),
+            coupon.code,
+        ]);
+        if (error) return error;
+        set({ appliedCoupons: [...appliedCoupons, coupon] });
+    },
+    removeCoupon: (code) =>
+        set(({ appliedCoupons }) => ({
+            appliedCoupons: appliedCoupons.filter(
+                (coupon) => normalizeCouponCode(coupon.code) !== normalizeCouponCode(code)
+            ),
+        })),
+    skipAutoCoupon: (subtotal) => set({ autoCouponSkippedTotal: subtotal }),
     setSelectedShippingAddress: (address) => set({ selectedShippingAddress: address }),
 }));
