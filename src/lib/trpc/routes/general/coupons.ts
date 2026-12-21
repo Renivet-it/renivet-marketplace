@@ -1,4 +1,5 @@
 import { BitFieldSitePermission } from "@/config/permissions";
+import { isRewearCoupon } from "@/lib/checkout/shared";
 import {
     createTRPCRouter,
     isTRPCAuth,
@@ -68,7 +69,8 @@ export const couponRouter = createTRPCRouter({
             const { queries } = ctx;
 
             const data = await queries.coupons.getCoupon({
-                ...input,
+                code: input.code.trim(),
+                caseInsensitive: isRewearCoupon(input.code),
                 isActive: true,
             });
             if (!data)
@@ -113,6 +115,7 @@ export const couponRouter = createTRPCRouter({
 
             const existingCoupon = await queries.coupons.getCoupon({
                 code: input.code,
+                caseInsensitive: isRewearCoupon(input.code),
             });
             if (existingCoupon)
                 throw new TRPCError({

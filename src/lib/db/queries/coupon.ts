@@ -3,7 +3,7 @@ import {
     CreateCoupon,
     UpdateCoupon,
 } from "@/lib/validations";
-import { and, desc, eq, gt, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "..";
 import { coupons } from "../schema";
 
@@ -153,12 +153,14 @@ class CouponQuery {
 
     async getCoupon({
         code,
+        caseInsensitive = false,
         isActive,
         categoryId,
         subCategoryId,
         productTypeId,
     }: {
         code: string;
+        caseInsensitive?: boolean;
         isActive?: boolean;
         categoryId?: string;
         subCategoryId?: string;
@@ -171,7 +173,9 @@ class CouponQuery {
                 productType: true,
             },
             where: and(
-                eq(coupons.code, code),
+                caseInsensitive
+                    ? sql`upper(${coupons.code}) = ${code.toUpperCase()}`
+                    : eq(coupons.code, code),
                 isActive !== undefined
                     ? eq(coupons.isActive, isActive)
                     : undefined,
@@ -212,15 +216,11 @@ class CouponQuery {
         return data;
     }
 
-    async updateCouponUses(code: string, uses: number) {
-        const data = await db
+    async incrementCouponUses(codes: string[], count: number) {
+        await db
             .update(coupons)
-            .set({ uses })
-            .where(eq(coupons.code, code))
-            .returning()
-            .then((res) => res[0]);
-
-        return data;
+            .set({ uses: sql`${coupons.uses} + ${count}` })
+            .where(and(inArray(coupons.code, codes), eq(coupons.isActive, true)));
     }
 
     async updateCouponStatus(code: string, isActive: boolean) {

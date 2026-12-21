@@ -24,6 +24,7 @@ import {
     createRazorpayPaymentOptions,
     initializeRazorpayPayment,
 } from "@/lib/razorpay/payment";
+import { AppliedCoupons } from "@/components/checkout/applied-coupons";
 import { useCartStore } from "@/lib/store/cart-store";
 import { trpc } from "@/lib/trpc/client";
 import {
@@ -102,7 +103,7 @@ export function OrderPage({
         });
     };
 
-    const { selectedShippingAddress, appliedCoupon } = useCartStore();
+    const { selectedShippingAddress, appliedCoupons, removeCoupon, skipAutoCoupon } = useCartStore();
 
     const { data: userCart } = trpc.general.users.cart.getCartForUser.useQuery(
         { userId: user.id },
@@ -178,21 +179,12 @@ export function OrderPage({
 
         const priceDetails = calculateTotalPriceWithCoupon(
             items.map((item) => item.price * item.quantity),
-            appliedCoupon
-                ? {
-                      discountType: appliedCoupon.discountType,
-                      discountValue: appliedCoupon.discountValue,
-                      maxDiscountAmount: appliedCoupon.maxDiscountAmount,
-                      categoryId: appliedCoupon.categoryId,
-                      subCategoryId: appliedCoupon.subCategoryId,
-                      productTypeId: appliedCoupon.productTypeId,
-                  }
-                : null,
+            appliedCoupons,
             items
         );
         console.log("Price List:", priceDetails);
         return priceDetails;
-    }, [allAvailableItems, appliedCoupon]);
+    }, [allAvailableItems, appliedCoupons]);
 
     const checkoutTaxLines = useMemo(
         () =>
@@ -242,7 +234,7 @@ export function OrderPage({
     const payableTotalPaise = priceList.total;
     const karmaWalletQuery = trpc.general.rewear.myKarmaWallet.useQuery();
     const karmaBalance = Number(karmaWalletQuery.data?.balance ?? 0);
-    const karmaDiscountPaise = selectedPaymentMethod === "online" && useKarmaPoints
+    const karmaDiscountPaise = selectedPaymentMethod === "online" && useKarmaPoints && !appliedCoupons.length
         ? karmaBalance * 100 : 0;
     const checkoutPayablePaise = Math.max(0, payableTotalPaise - karmaDiscountPaise);
 
@@ -340,7 +332,7 @@ export function OrderPage({
             items: allAvailableItems,
             userId: user.id,
             addressId: selectedShippingAddress.id,
-            couponCode: appliedCoupon?.code,
+            couponCodes: appliedCoupons.map(({ code }) => code),
             deliveryAmount: priceList.delivery,
             couponDiscount: priceList.couponDiscount ?? 0,
             productDiscount: priceList.productDiscount ?? 0,
@@ -417,7 +409,7 @@ export function OrderPage({
                 // Create order intent before initiating payment using tRPC mutation
                 let karmaReservation: { checkoutId: string; discountPaise: number } | null = null;
                 let serverPayablePaise = payableTotalPaise;
-                if (useKarmaPoints && selectedPaymentMethod === "online") {
+                if (useKarmaPoints && !appliedCoupons.length && selectedPaymentMethod === "online") {
                     const checkoutId = crypto.randomUUID();
                     const reservation = await reserveKarmaCheckout({
                         checkoutId,
@@ -428,7 +420,6 @@ export function OrderPage({
                             isSwapRewardItem: Boolean(item.isSwapRewardItem),
                             rewardValue: item.rewardValue ?? undefined,
                         })),
-                        couponCode: appliedCoupon?.code,
                     });
                     karmaReservation = { checkoutId, discountPaise: reservation.discountPaise };
                     serverPayablePaise = reservation.checkoutPayablePaise;
@@ -697,11 +688,38 @@ export function OrderPage({
     return (
         <>
             <div {...props}>
+                <AppliedCoupons
+                    coupons={appliedCoupons}
+                    disabled={isProcessing || isPaymentInitializing}
+                    onRemove={(code) => {
+                        skipAutoCoupon(priceList.items - (priceList.productDiscount ?? 0));
+                        removeCoupon(code);
+                    }}
+                />
                 {selectedPaymentMethod === "online" && karmaBalance > 0 && (
-                    <button type="button" disabled={!checkoutTaxQuery.data} onClick={() => setUseKarmaPoints((value) => !value)} className="mb-3 flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left disabled:opacity-50">
-                        <span><span className="block text-sm font-semibold text-emerald-900">Use Karma Points</span><span className="text-xs text-emerald-700">Balance: {karmaBalance} points (₹{karmaBalance}) · {useKarmaPoints ? "Applied" : "Use full balance"}</span></span>
-                        <input type="checkbox" checked={useKarmaPoints} readOnly aria-label="Use all Karma Points" />
-                    </button>
+                    <label className="mb-3 flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-left has-[:disabled]:opacity-50">
+                        <span>
+                            <span className="block text-sm font-semibold text-emerald-900">
+                                Use Karma Points
+                            </span>
+                            <span className="block text-xs text-emerald-700">
+                                {karmaBalance} points ({formatPriceTag(karmaBalance)}) ? {appliedCoupons.length > 0
+                                    ? "Remove coupons to use points"
+                                    : useKarmaPoints ? "Applied" : "Use full balance"}
+                            </span>
+                        </span>
+                        <input
+                            type="checkbox"
+                            checked={useKarmaPoints}
+                            disabled={
+                                !checkoutTaxQuery.data ||
+                                appliedCoupons.length > 0 ||
+                                isProcessing ||
+                                isPaymentInitializing
+                            }
+                            onChange={(event) => setUseKarmaPoints(event.target.checked)}
+                        />
+                    </label>
                 )}
                 <div className="space-y-4 rounded-xl border border-gray-200 bg-white p-5">
                     <h2 className="text-base font-semibold text-gray-900">

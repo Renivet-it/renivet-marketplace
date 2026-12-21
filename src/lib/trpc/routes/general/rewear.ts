@@ -112,6 +112,7 @@ export const rewearRouter = createTRPCRouter({
                     rewardValue: z.number().int().nonnegative().optional(),
                 })).min(1).max(100),
                 couponCode: z.string().trim().max(64).optional(),
+                couponCodes: z.array(z.string().trim().min(1)).optional(),
             })
         )
         .mutation(({ ctx, input }) => {

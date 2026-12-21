@@ -24,7 +24,7 @@ interface PageProps {
 
 export default function AddressCheckoutSection({ userId }: PageProps) {
     const router = useRouter();
-    const { selectedShippingAddress, appliedCoupon } = useCartStore();
+    const { selectedShippingAddress, appliedCoupons } = useCartStore();
 
     const { data: userCart } = trpc.general.users.cart.getCartForUser.useQuery({
         userId,
@@ -91,19 +91,10 @@ export default function AddressCheckoutSection({ userId }: PageProps) {
 
         return calculateTotalPriceWithCoupon(
             items.map((item) => item.price * item.quantity),
-            appliedCoupon
-                ? {
-                      discountType: appliedCoupon.discountType,
-                      discountValue: appliedCoupon.discountValue,
-                      maxDiscountAmount: appliedCoupon.maxDiscountAmount,
-                      categoryId: appliedCoupon.categoryId,
-                      subCategoryId: appliedCoupon.subCategoryId,
-                      productTypeId: appliedCoupon.productTypeId,
-                  }
-                : null,
+            appliedCoupons,
             items
         );
-    }, [itemsToDisplay, appliedCoupon]);
+    }, [itemsToDisplay, appliedCoupons]);
 
     return (
         <div className="w-full space-y-3">

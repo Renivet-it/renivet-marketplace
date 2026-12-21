@@ -8,13 +8,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { DEFAULT_MESSAGES } from "@/config/const";
 import {
     AUTO_COUPON_CODE,
-    createRequestGuard,
     filterAvailableCheckoutItems,
-    getAutoCouponAction,
-    shouldAttemptAutoCoupon,
     toCheckoutPriceItems,
 } from "@/lib/checkout/shared";
 import { useCustomerOrderGuard } from "@/lib/hooks/use-customer-order-guard";
+import { AppliedCoupons } from "@/components/checkout/applied-coupons";
+import { useCheckoutCoupons } from "@/lib/checkout/use-checkout-coupons";
 import { useCartStore } from "@/lib/store/cart-store";
 import { trpc } from "@/lib/trpc/client";
 import {
@@ -24,7 +23,6 @@ import {
     convertValueToLabel,
     formatINR,
     formatPriceTag,
-    handleClientError,
 } from "@/lib/utils";
 import {
     ChevronRight,
@@ -37,7 +35,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 interface PageProps {
@@ -48,7 +46,7 @@ const FREE_SHIPPING_THRESHOLD = 999 * 100;
 
 export default function CheckoutSection({ userId }: PageProps) {
     const router = useRouter();
-    const { appliedCoupon, setAppliedCoupon } = useCartStore();
+    const { appliedCoupons } = useCartStore();
 
     const [isCouponExpanded, setIsCouponExpanded] = useState(false);
     const [couponCode, setCouponCode] = useState<string>("");
@@ -139,19 +137,10 @@ export default function CheckoutSection({ userId }: PageProps) {
 
         return calculateTotalPriceWithCoupon(
             items.map((item) => item.price * item.quantity),
-            appliedCoupon
-                ? {
-                      discountType: appliedCoupon.discountType,
-                      discountValue: appliedCoupon.discountValue,
-                      maxDiscountAmount: appliedCoupon.maxDiscountAmount,
-                      categoryId: appliedCoupon.categoryId,
-                      subCategoryId: appliedCoupon.subCategoryId,
-                      productTypeId: appliedCoupon.productTypeId,
-                  }
-                : null,
+            appliedCoupons,
             items
         );
-    }, [selectedItems, appliedCoupon]);
+    }, [selectedItems, appliedCoupons]);
 
     const shippingProgress = useMemo(() => {
         const progress = Math.min(
@@ -167,69 +156,8 @@ export default function CheckoutSection({ userId }: PageProps) {
         };
     }, [totalPrice]);
 
-    const { mutate: validateCoupon, isPending: isValidating } =
-        trpc.general.coupons.validateCoupon.useMutation({
-            onMutate: () => {
-                const toastId = toast.loading("Validating coupon...");
-                return { toastId };
-            },
-            onSuccess: (data, _, { toastId }) => {
-                toast.success("Coupon applied successfully", { id: toastId });
-                setAppliedCoupon(data);
-                setCouponCode("");
-            },
-            onError: (err, _, ctx) => {
-                return handleClientError(err, ctx?.toastId);
-            },
-        });
-
-    const { mutateAsync: validateCouponSilently } =
-        trpc.general.coupons.validateCoupon.useMutation();
-    const autoCouponGuard = useRef(createRequestGuard());
-    const autoCouponActive = useRef(false);
-    const failedAutoCouponTotal = useRef<number | null>(null);
-
-    useEffect(() => {
-        const action = getAutoCouponAction(
-            totalPrice,
-            appliedCoupon?.code?.toUpperCase()
-        );
-        if (action.type === "clear") {
-            setAppliedCoupon(null);
-            setCouponCode("");
-            return;
-        }
-        if (
-            action.type !== "apply" ||
-            autoCouponActive.current ||
-            !shouldAttemptAutoCoupon(
-                totalPrice,
-                failedAutoCouponTotal.current
-            )
-        ) {
-            return;
-        }
-
-        const requestId = autoCouponGuard.current.next();
-        autoCouponActive.current = true;
-        validateCouponSilently({
-            code: action.code,
-            totalAmount: totalPrice,
-        })
-            .then((data) => {
-                if (!autoCouponGuard.current.isCurrent(requestId)) return;
-                setAppliedCoupon(data);
-                setCouponCode("");
-            })
-            .catch(() => {
-                failedAutoCouponTotal.current = totalPrice;
-                // Keep checkout smooth even if auto coupon is not available/valid.
-            })
-            .finally(() => {
-                autoCouponActive.current = false;
-            });
-        return () => autoCouponGuard.current.invalidate();
-    }, [appliedCoupon, setAppliedCoupon, totalPrice, validateCouponSilently]);
+    const { applyCoupon, removeAppliedCoupon, isValidating } =
+        useCheckoutCoupons(totalPrice, () => setCouponCode(""));
 
     return (
         <div className="w-full space-y-4">
@@ -479,8 +407,8 @@ export default function CheckoutSection({ userId }: PageProps) {
                         <div className="flex items-center gap-2">
                             <Ticket className="size-4 text-gray-500" />
                             <span className="text-sm font-medium text-gray-700">
-                                {appliedCoupon
-                                    ? `Coupon: ${appliedCoupon.code}`
+                                {appliedCoupons.length
+                                    ? appliedCoupons.map(({ code }) => code).join(", ")
                                     : "Apply Coupons"}
                             </span>
                         </div>
@@ -494,35 +422,14 @@ export default function CheckoutSection({ userId }: PageProps) {
 
                     {isCouponExpanded && (
                         <div className="mt-3 space-y-3">
-                            {/* Applied coupon banner */}
-                            {appliedCoupon && (
-                                <>
-                                    <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50/60 px-3 py-2">
-                                        <span className="text-xs font-semibold text-green-700">
-                                            {appliedCoupon.code} — saving{" "}
-                                            {formatPriceTag(
-                                                +convertPaiseToRupees(
-                                                    priceList.discount
-                                                )
-                                            )}
-                                        </span>
-                                        <button
-                                            onClick={() =>
-                                                setAppliedCoupon(null)
-                                            }
-                                            className="text-xs font-semibold uppercase text-red-500 hover:underline"
-                                        >
-                                            Remove
-                                        </button>
-                                    </div>
-                                    {appliedCoupon.code.toUpperCase() ===
-                                        AUTO_COUPON_CODE && (
-                                        <p className="mt-1 text-xs text-green-700">
-                                            TRYNEW20 was automatically applied
-                                            to eligible carts.
-                                        </p>
-                                    )}
-                                </>
+                            <AppliedCoupons
+                                coupons={appliedCoupons}
+                                onRemove={removeAppliedCoupon}
+                            />
+                            {appliedCoupons.some(({ code }) => code === AUTO_COUPON_CODE) && (
+                                <p className="text-xs text-green-700">
+                                    TRYNEW20 was automatically applied to this cart.
+                                </p>
                             )}
 
                             {/* Manual Input */}
@@ -541,10 +448,7 @@ export default function CheckoutSection({ userId }: PageProps) {
                                 <Button
                                     size="sm"
                                     onClick={() =>
-                                        validateCoupon({
-                                            code: couponCode,
-                                            totalAmount: priceList.total,
-                                        })
+                                        applyCoupon(couponCode)
                                     }
                                     disabled={
                                         isValidating || !couponCode.trim()
@@ -575,7 +479,7 @@ export default function CheckoutSection({ userId }: PageProps) {
                                 ) : (
                                     filteredCoupons.map((coupon) => {
                                         const isApplied =
-                                            appliedCoupon?.code === coupon.code;
+                                            appliedCoupons.some(({ code }) => code === coupon.code);
                                         const isExpiringSoon =
                                             coupon.expiresAt &&
                                             new Date(
@@ -665,9 +569,7 @@ export default function CheckoutSection({ userId }: PageProps) {
                                                         {isApplied ? (
                                                             <button
                                                                 onClick={() =>
-                                                                    setAppliedCoupon(
-                                                                        null
-                                                                    )
+                                                                    removeAppliedCoupon(coupon.code)
                                                                 }
                                                                 className="text-xs font-semibold uppercase tracking-wide text-red-500 hover:underline"
                                                             >
@@ -676,13 +578,7 @@ export default function CheckoutSection({ userId }: PageProps) {
                                                         ) : (
                                                             <button
                                                                 onClick={() =>
-                                                                    validateCoupon(
-                                                                        {
-                                                                            code: coupon.code,
-                                                                            totalAmount:
-                                                                                priceList.total,
-                                                                        }
-                                                                    )
+                                                                    applyCoupon(coupon.code)
                                                                 }
                                                                 disabled={
                                                                     isValidating

@@ -71,6 +71,7 @@ export function createRazorpayPaymentOptions({
     createOrder: (input: {
         userId: string;
         coupon?: string;
+        couponCodes?: string[];
         addressId: string;
         deliveryAmount: number;
         taxAmount: number;
@@ -95,6 +96,7 @@ export function createRazorpayPaymentOptions({
     orderDetailsByBrand: Array<{
         userId: string;
         coupon?: string;
+        couponCodes?: string[];
         addressId: string;
         deliveryAmount: number;
         taxAmount: number;

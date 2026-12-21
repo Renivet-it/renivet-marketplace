@@ -1,9 +1,10 @@
 import { TRPCError } from "@trpc/server";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { db } from "..";
+import { getCouponCombinationError, KARMA_COUPON_CONFLICT } from "@/lib/checkout/shared";
 import { computeCheckoutTaxLines } from "@/lib/finance/calculations";
 import { DELIVERY_CHARGE, FREE_DELIVERY_THRESHOLD } from "@/config/const";
-import { coupons, hsnMaster, karmaLedger, karmaRedemptions, karmaWallets, orders, productVariants, products } from "../schema";
+import { hsnMaster, karmaLedger, karmaRedemptions, karmaWallets, orders, productVariants, products } from "../schema";
 
 const MAX_POINTS = BigInt(10) ** BigInt(38) - BigInt(1);
 
@@ -13,7 +14,17 @@ export class KarmaQuery {
         checkoutId: string;
         items: Array<{ productId: string; variantId?: string | null; quantity: number; isSwapRewardItem?: boolean; rewardValue?: number }>;
         couponCode?: string;
+        couponCodes?: string[];
     }) {
+        const couponError = getCouponCombinationError(
+            [input.couponCode ?? "", ...(input.couponCodes ?? [])].filter(
+                (code) => code.trim()
+            ),
+            true
+        );
+        if (couponError) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: couponError });
+        }
         if (!input.items.length || input.items.length > 100 || input.items.some((item) => !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 100)) {
             throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid checkout items" });
         }
@@ -33,14 +44,14 @@ export class KarmaQuery {
                 }
                 if (existing.providerOrderId) return existing;
                 // Reused checkout IDs must be bound to the same server-priced basket.
-                const prices = await this.priceCheckout(tx, input.items, input.couponCode);
+                const prices = await this.priceCheckout(tx, input.items);
                 if (prices.payablePaise !== existing.checkoutPayablePaise || prices.eligibleMerchandisePaise !== existing.eligibleMerchandisePaise) {
                     throw new TRPCError({ code: "CONFLICT", message: "Checkout contents changed; start a new checkout" });
                 }
                 return existing;
             }
 
-            const prices = await this.priceCheckout(tx, input.items, input.couponCode);
+            const prices = await this.priceCheckout(tx, input.items);
 
             await tx
                 .insert(karmaWallets)
@@ -106,7 +117,7 @@ export class KarmaQuery {
         });
     }
 
-    private async priceCheckout(tx: any, items: Array<{ productId: string; variantId?: string | null; quantity: number; isSwapRewardItem?: boolean; rewardValue?: number }>, couponCode?: string) {
+    private async priceCheckout(tx: any, items: Array<{ productId: string; variantId?: string | null; quantity: number; isSwapRewardItem?: boolean; rewardValue?: number }>) {
         const priced = [] as Array<{ price: number; compareAtPrice: number; categoryId: string; subCategoryId: string; productTypeId: string; hsnCode: string; quantity: number }>;
         for (const item of items) {
             const [product] = await tx.select({
@@ -153,33 +164,16 @@ export class KarmaQuery {
 
         const sellingSubtotal = priced.reduce((sum, item) => sum + item.price * item.quantity, 0);
         const originalSubtotal = priced.reduce((sum, item) => sum + item.compareAtPrice * item.quantity, 0);
-        let rawCouponDiscount = 0;
-        if (couponCode) {
-            const [coupon] = await tx.select().from(coupons).where(and(eq(coupons.code, couponCode.toUpperCase()), eq(coupons.isActive, true)));
-            if (!coupon || (coupon.expiresAt && coupon.expiresAt <= new Date()) || (coupon.maxUses !== 0 && coupon.uses >= coupon.maxUses) || sellingSubtotal < coupon.minOrderAmount) {
-                throw new TRPCError({ code: "BAD_REQUEST", message: "Coupon is no longer valid for this checkout" });
-            }
-            const eligibleSubtotal = priced.filter((item) =>
-                (!coupon.categoryId || item.categoryId === coupon.categoryId) &&
-                (!coupon.subCategoryId || item.subCategoryId === coupon.subCategoryId) &&
-                (!coupon.productTypeId || item.productTypeId === coupon.productTypeId)
-            ).reduce((sum, item) => sum + item.price * item.quantity, 0);
-            rawCouponDiscount = coupon.discountType === "percentage"
-                ? eligibleSubtotal * coupon.discountValue / 100
-                : Math.min(coupon.discountValue, eligibleSubtotal);
-            if (coupon.maxDiscountAmount && coupon.maxDiscountAmount > 0) rawCouponDiscount = Math.min(rawCouponDiscount, coupon.maxDiscountAmount);
-        }
         const roundRupee = (value: number) => Math.round(value / 100) * 100;
-        const couponDiscountPaise = roundRupee(rawCouponDiscount);
         const productDiscount = originalSubtotal - sellingSubtotal;
-        let payablePaise = roundRupee(originalSubtotal) - roundRupee(productDiscount) - couponDiscountPaise;
+        let payablePaise = roundRupee(originalSubtotal) - roundRupee(productDiscount);
         if (payablePaise > 0 && payablePaise < FREE_DELIVERY_THRESHOLD) payablePaise += DELIVERY_CHARGE;
         payablePaise = Math.max(0, payablePaise);
 
         const rates = await tx.select({ hsnCode: hsnMaster.hsnCode, gstRateBps: hsnMaster.gstRateBps }).from(hsnMaster).where(eq(hsnMaster.isActive, true));
         const lineTaxes = computeCheckoutTaxLines(priced.map((item, index) => ({
             lineId: String(index), hsnCode: item.hsnCode, unitPricePaise: item.price, quantity: item.quantity,
-        })), { totalDiscountPaise: couponDiscountPaise, hsnRateByCode: new Map(rates.map((rate: { hsnCode: string; gstRateBps: number }) => [rate.hsnCode.trim(), rate.gstRateBps])) });
+        })), { totalDiscountPaise: 0, hsnRateByCode: new Map(rates.map((rate: { hsnCode: string; gstRateBps: number }) => [rate.hsnCode.trim(), rate.gstRateBps])) });
         const eligibleMerchandisePaise = lineTaxes.reduce((sum, line) => sum + line.taxableValuePaise, 0);
         return { eligibleMerchandisePaise, payablePaise };
     }
@@ -196,6 +190,14 @@ export class KarmaQuery {
                 throw new TRPCError({ code: "CONFLICT", message: "Karma reservation is already bound to another payment" });
             }
             if (reservation.providerOrderId === providerOrderId) return reservation;
+            const [discountedOrder] = await tx.select({ id: orders.id })
+                .from(orders).where(and(
+                    eq(orders.providerOrderId, providerOrderId),
+                    or(isNotNull(orders.couponCode), gt(orders.couponDiscountAmount, 0))
+                )).limit(1);
+            if (discountedOrder) {
+                throw new TRPCError({ code: "BAD_REQUEST", message: KARMA_COUPON_CONFLICT });
+            }
             const [bound] = await tx.update(karmaRedemptions)
                 .set({ providerOrderId, updatedAt: new Date() })
                 .where(eq(karmaRedemptions.id, reservation.id)).returning();

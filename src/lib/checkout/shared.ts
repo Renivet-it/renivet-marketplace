@@ -1,6 +1,30 @@
 export const AUTO_COUPON_CODE = "TRYNEW20";
 export const AUTO_COUPON_MIN_CART_VALUE = 3000 * 100;
 
+export const KARMA_COUPON_CONFLICT =
+    "Karma Points and coupons cannot be used together";
+
+export function normalizeCouponCode(code: string) {
+    return code.trim().toUpperCase();
+}
+
+export function isRewearCoupon(code: string) {
+    return normalizeCouponCode(code) === "REWEAR";
+}
+
+export function getCouponCombinationError(
+    codes: string[],
+    useKarmaPoints = false
+) {
+    const normalized = codes.map(normalizeCouponCode);
+    if (useKarmaPoints && normalized.some(Boolean))
+        return KARMA_COUPON_CONFLICT;
+    if (codes.length > 1 && codes.some(isRewearCoupon))
+        return "Remove the other coupon before applying REWEAR, or remove REWEAR to use another coupon";
+    if (new Set(normalized).size !== normalized.length)
+        return "This coupon is already applied";
+}
+
 type CheckoutProduct = {
     isPublished?: boolean;
     verificationStatus?: string | null;
@@ -148,6 +172,7 @@ export function assembleOrderDetailsByBrand<T extends OrderAssemblyItem>({
     userId,
     addressId,
     couponCode,
+    couponCodes,
     deliveryAmount,
     couponDiscount,
     productDiscount,
@@ -166,6 +191,7 @@ export function assembleOrderDetailsByBrand<T extends OrderAssemblyItem>({
     userId: string;
     addressId: string;
     couponCode?: string;
+    couponCodes?: string[];
     deliveryAmount: number;
     couponDiscount: number;
     productDiscount: number;
@@ -196,7 +222,11 @@ export function assembleOrderDetailsByBrand<T extends OrderAssemblyItem>({
 
         return {
             userId,
-            coupon: isRewardPayment || !hasPaidItems ? undefined : couponCode,
+            ...(!isRewardPayment && hasPaidItems
+                ? couponCodes?.length
+                    ? { couponCodes }
+                    : { coupon: couponCode }
+                : {}),
             addressId,
             deliveryAmount,
             taxAmount: isRewardPayment
