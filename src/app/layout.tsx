@@ -3,7 +3,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { siteConfig, siteSocialProfileUrls } from "@/config/site";
 import { cn, getAbsoluteURL } from "@/lib/utils";
 import type { Metadata, Viewport } from "next";
-import { inter, nunito_sans } from "./fonts";
+import { inter, nunitoSans } from "./local-fonts";
 import "@fontsource/iosevka-charon-mono/400.css";
 import "@fontsource/iosevka-charon-mono/400-italic.css";
 import "@fontsource/iosevka-charon-mono/500.css";
@@ -128,7 +128,7 @@ export default function RootLayout({ children }: LayoutProps) {
         <html
             lang="en"
             suppressHydrationWarning
-            className={cn(inter.variable, nunito_sans.variable)}
+            className={cn(inter.variable, nunitoSans.variable)}
         >
             <head>
                 <meta charSet="utf-8" />
